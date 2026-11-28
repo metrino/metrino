@@ -1,0 +1,5 @@
+{
+  "catalogs": [{ "allow": "read-only" }],
+  "queries": [{ "allow": ["execute"] }],
+  "system_information": [{ "user": "prometheus", "allow": ["read"] }]
+}

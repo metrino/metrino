@@ -109,7 +109,8 @@ trino:
     enabled: true
     # The ConfigMap with the policy, which this chart creates unless accessPolicy.create is false.
     policyConfigMap: "trino-opa-policies"
-  # Two system access controls, and a query must pass both: read-only (no writes, whatever OPA says) and OPA.
+  # Two system access controls, and Trino allows an operation only if both do: file-based rules (no writes, and
+  # only the prometheus user reads system information such as /metrics, whatever OPA says) and OPA.
   # access-control.config-files is a config.properties setting, so it can't go in accessControl, which the chart
   # writes to access-control.properties (Trino then fails to start: that file must name one access-control.name).
   # Both files are in coordinator.additionalConfigFiles, mounted in /etc/trino. Same as trino/config.properties;
@@ -117,7 +118,7 @@ trino:
   # access there.
   server:
     coordinatorExtraConfig: |-
-      access-control.config-files=/etc/trino/read-only.properties,/etc/trino/opa.properties
+      access-control.config-files=/etc/trino/file-access-control.properties,/etc/trino/opa.properties
     # If the number of workers is signifcantly increased, includeCoordinator
     # under nodeScheduler should be set to false.
     workers: 0
@@ -183,8 +184,17 @@ trino:
         file.group-file=/etc/trino-groups/group.txt
         # How often Trino rereads the file.
         file.refresh-period=5s
-      read-only.properties: |-
-        access-control.name=read-only
+      # The file-based rules. Same as trino/file-access-control.properties and trino/access-rules.json; keep them
+      # in sync.
+      file-access-control.properties: |-
+        access-control.name=file
+        security.config-file=/etc/trino/access-rules.json
+      access-rules.json: |-
+        {
+          "catalogs": [{ "allow": "read-only" }],
+          "queries": [{ "allow": ["execute"] }],
+          "system_information": [{ "user": "prometheus", "allow": ["read"] }]
+        }
       # Written by hand because the chart has no setting for batch-column-masking-uri, which lets Trino ask OPA
       # for all of a query's column masks in one request.
       # Same URIs as trino/opa.properties, pointed at the OPA sidecar.

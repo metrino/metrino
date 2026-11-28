@@ -95,7 +95,8 @@ services:
       - ./trino/catalog:/etc/trino/catalog:ro
       - trino-openapi-plugin:/usr/lib/trino/plugin/openapi:ro
       - ./trino/config.properties:/etc/trino/config.properties:ro
-      - ./trino/read-only.properties:/etc/trino/read-only.properties:ro
+      - ./trino/file-access-control.properties:/etc/trino/file-access-control.properties:ro
+      - ./trino/access-rules.json:/etc/trino/access-rules.json:ro
       - ./trino/opa.properties:/etc/trino/opa.properties:ro
       - ./trino/group-provider.properties:/etc/trino/group-provider.properties:ro
       # The group file written by metabase-sync.
