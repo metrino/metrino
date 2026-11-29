@@ -1,0 +1,173 @@
+# Helm Chart Options
+
+## Metabase
+
+The following settings configure how Metabase is deployed. User administration, connecting to individual Trino catalogs, and other parts of Metabase's administration happen on Metabase's admin pages.
+
+ * `deployName`: The name of the Metabase service. String, default: `metabase-deployment` 
+ * `image`: The version of Metabase used. String, default: `metabase/metabase:v0.64.x`
+ * `reverseProxyPort`: The port the reverse proxy that sits between Metabase and Trino listens on. Integer, default: `9090`
+ * `apiKeySecret.name`: This value should be changed from its default. String, default: `metabase-api-key`
+   
+    The reverse proxy (a sidecar in the Metabase pod) uses a Metabase API key to look up which user ran each query, and the Metabase sync (a sidecar in the Trino coordinator pod) uses it to read users and groups. The web frontend's pod (when `web.enabled` is true) runs its own Metabase sync with it too. Each reads the key from the `metabase-api-key` Secret, and none of these pods starts until that Secret exists. Create it by hand before the first deploy:
+
+    ```
+    kubectl create secret generic metabase-api-key -n metrino \
+      --from-literal=api-key=<metabase-api-key>
+    ```
+    
+    Create the key in Metabase under Admin > Settings > Authentication > API keys, in the Administrators group. On a fresh install Metabase isn't running yet, so create the Secret with a placeholder value first. Until the real key is in place, queries through the proxy fail. Once Metabase is up, create the key, replace the placeholder (also how to rotate the key), and restart Metabase, the Trino coordinator and, where the web frontend is on, the web pod so the proxy and the Metabase syncs read it. A Metabase sync that can't read Metabase with its old key keeps the last group file, so a pod that isn't restarted serves stale groups:
+ * `apiKeySecret.key` String, default: `api-key`
+ * `replicas`: The number of Metabase pods that are running. Integer, default: `1`
+
+ * `database.deployName`: String, default: `metabase-database-deployment`
+    
+    Metabase uses a [separate application database](https://www.metabase.com/learn/metabase-basics/administration/administration-and-operation/metabase-in-production). These settings show Metabase how to connect to it. By default, it is a postgres database.
+
+ * `database.serviceName`: String, default: `metabase-database`
+ * `database.selectorLabel`: String, default: `metabase-database`
+ * `database.name`: String, default: `metabase-database`
+ * `database.type`: String, default: `postgres`
+ * `database.port`: String, default: `5432`
+
+## Ingress
+
+ * `enabled`: Whether Metabase is exposed at all. Boolean, default: `false`
+ * `host`: The hostname Metabase is served on. String, default: `""`
+ * `annotations`: Any additional annotations the ingress controller needs. Object, default `{}`
+
+## Web
+
+The web site that serves documentation for all users, as well as admin pages and Prometheus (if enabled) for administrators. 
+
+ * `enabled`: Whether the site is served. Boolean, default: `false`
+ * `host`: The hostname the site is served on. This must be set when `enabled` is `true`. String, default: `""` 
+ * `ingressAnnotations`: Any additional annotations the ingress controller needs. Object, default `{}`
+ * `metabaseLinkURL`: The base URL used to link to Metabase pages from the web site. It should be of the form `https://<ingress.host>`. String, default: `""`
+ * `image.registry`: String, default `ghcr.io`
+    
+    The image values control where the container the web server uses is found.
+ * `image.repository`: String, default `metrino/metrino-web`
+ * `image.tag`: If left empty, this defaults to the chart's appVersion. String, default `""`
+ * `imagePullSecrets`: List, default: `[]`
+
+    The location of the secrets needed to pull the container. It will likely be of the form
+    ```
+    imagePullSecrets:
+      - name: ghcr-pull
+    ```
+  * `oauth2Proxy.image`: The image used for the oauth2 proxy that ensures only users with access Metabase can access the documentation, and only users with admin permissions in Metabase can access the admin pages. String, default: `quay.io/oauth2-proxy/oauth2-proxy:v7.15.5`
+  * `oauth2Proxy.secretName`: The Secret with keys client-id and client-secret (the Google OAuth client) and cookie-secret. The secret must be created by hand in Kubernetes. String, default: `web-oauth2-proxy`
+ * `emailDomains`: This controls what domains the oauth2 proxy allows to sign in. Regardless of its value, only accounts that can sign in to Metabase may sign in to the web server. List, default `['*']` (all google accounts may access)
+
+## PostgreSQL
+
+For full documentation of this subchart, see [Bitnami's docs for their PostgreSQL chart](https://github.com/bitnami/charts/blob/main/bitnami/postgresql/README.md). The only settings listed here are ones that were adjusted by metrino.
+
+ * `auth.username`: String, default: `metabase`
+ * `auth.database`: String, default: `metabase-database`
+
+## Trino
+
+For additional documentation on Trino helm chart values, read [their official helm docs](https://github.com/trinodb/charts/blob/main/charts/trino/README.md).
+
+ * `identityImage.registry`: String, default: `ghcr.io`
+   
+    The identityImage values control where the metabase-sync container, which is used to sync user groups between Metabase and Trino, is found.
+ * `identityImage.repository`: String, default: `metrino/metrino-identity`
+ * `identityImage.tags`: String, default: `""`
+ * `additionalConfigProperties`: Any Trino [config property](https://trino.io/docs/current/admin/properties.html) can be set here. List, default: `[http-server.process-forwarded=true]` 
+ * `networkPolicy.enabled`: If enabled, only connections that match the [NetworkPolicy](https://kubernetes.io/docs/concepts/services-networking/network-policies/) in `networkPolicy.ingress will be allowed to connect to Trino. The default policy allows only Trino pods, Metabase, and Prometheus to connect. Boolean, default: `true`
+ * `networkPolicy.ingress`: The network policy that is enforced on incoming traffic. List, default:
+
+    ```yaml
+    - from:
+        - podSelector:
+            matchLabels:
+              # The Metabase pod (metabase-deployment.yaml). Written out because the Trino chart can't
+              # template this list.
+              app.kubernetes.io/name: metrino
+              app.kubernetes.io/component: metabase
+      ports:
+        - protocol: TCP
+          port: 8080
+    - from:
+        - podSelector:
+            matchLabels:
+              # The Prometheus server pod. Written out because the Trino chart can't template this list.
+              app.kubernetes.io/component: server
+              app.kubernetes.io/name: prometheus
+
+      ports:
+        - protocol: TCP
+          port: 8080
+    ```
+
+  * `opa.enabled`: If true, enables the [Open Policy Agent](https://www.openpolicyagent.org/) sidecar used for access control. Boolean, default: `true`
+  * `opa.policyConfigMap`: The name of the ConfigMap containing OPA's rules. The ConfigMap is created automatically by this chart unless `accessPolicy.create` is `false`, which it is not by default. String, default: `trino-opa-policies`
+  * `accessControl.coordinator`: Settings that further configure how Trino uses OPA. More information on the aviable settings can be found in [Trino's documentation](https://trino.io/docs/current/security/opa-access-control.html). Object, default: 
+
+    ```
+    type: properties
+    properties: |-
+      access-control.name=opa
+      opa.policy.uri=http://127.0.0.1:8181/v1/data/trino/allow
+      opa.policy.batch-column-masking-uri=http://127.0.0.1:8181/v1/data/trino/batchColumnMasks
+    ```
+  
+ * `initContainer.coordinator`: A list of [InitContainers](https://kubernetes.io/docs/concepts/workloads/pods/init-containers/) for Trino. By default, it runs metabase-sync, which creates Trino's group file from Metabase's data. As this value is a list, a values file that sets `initContainers.coordinator` must copy the metabase-sync list item from metrino/values.yanl.   
+ * `server.workers`:  Integer, default: `0`
+
+   The number of workers run alongside the coordinator. The current default is for a low-volume enviroment, and likely should be increased if significant traffic is expected. Additionally, `coordinator.config.nodeScheduler.includeCoordinator` should be set to false if there is a large number of workers.
+ * `coordinator.config.nodeScheduler.includeCoordinator`: Boolean, default: `true`
+ * `coordinator.additionalVolumes`: Volumes added to the coordinator. List, default:
+    ```
+    - name: trino-groups
+      emptyDir: {}
+    ```
+ * `coordinator.additionalVolumeMounts`: Volume mounts added to the coordinator. List, default:
+    ```
+    - name: trino-groups
+      mountPath: /etc/trino-groups
+      readOnly: true
+    ```
+
+## Accesspolicy
+ * `create`: If true, the chart automatically creates a ConfigMap containing Trino's access rules from the file specified by `accessPolicy.rules`. Otherwise, the ConfigMap must be created manually and `trino.opa.policyConfigMap` must be set to the name of the manually created ConfigMap. Boolean, default: `true`
+ * `rules`: The rego rules that determine what portions of the data a user querried for they are allowed to access. If left empty, only administrators can access data. This value is typically set via `--set-file accessPolicy.rules=<file>` in a helm command. String, default: `""`
+
+## Prometheus
+
+For additional documentation, see the [Prometheus helm chart's documentaiton](https://github.com/prometheus-community/helm-charts/blob/main/charts/prometheus/README.md).
+
+ * `enabled`: Whether Prometheus is run at all. Boolean, default: `false`
+ * `server.baseURL`: String, default: `/prometheus`
+    
+    Administrators access Prometheus via the web site, which serves it under /prometheus. As this URL is passed on unchanged, Prometheus must be told that it is served via /prmetheus. These values should not be adjusted unless the corresponding location on the web site is also adjusted.
+ * `server.prefixURL`: String, default: `/prometheus`
+ * `rbac`: Boolean, default: `false`
+
+   `rbac` controls whether rolls are created by prometheus automatically, or whether they must be created manually. At its current default of false, the [ClusterRole](https://kubernetes.io/docs/reference/access-authn-authz/rbac/) must be created manually in order for prometheus to function.
+ * `prometheus-node-exporter.enabled`: Whether to collect hardware and OS metrics from the cluster. Boolean, default: `false`
+ * `kube-state-metrics.enabled`: Whether to collect metrics on Kubernetes objects. Boolean, default: `false` 
+ * `scrapeConfigs`: The default scraping configuration of Prometheus for Kubernetes. By default, most of the scraping types have been disabled in favor of manual setup in `extraScrapeConfigs`. Object.
+ * `extraScrapeConfigs`: Additional scraping configuration that is added to Prometheus' config file. The default scrapes Metabase and Trino. String. 
+
+## SampleConnectors
+
+These sample connectors can be used for testing. Currently, a jbdc connecto and an http connector are offered.
+
+ * `enabled`: Whether the sample connectors are run. Boolean, default: `false`
+ * `image.registry`: String, default `ghcr.io`
+    
+    The image values control where the containers for the sample containers are found.
+ * `image.jbdcRepository`: String, default `metrino/metrino-example-jdbc`
+ * `image.httpRepository`: String, default `metrino/metrino-example-http`
+ * `image.tag`: If left empty, this defaults to the chart's appVersion. String, default `""`
+ * `imagePullSecrets`: List, default: `[]`
+
+    The location of the secrets needed to pull the container. It will likely be of the form
+    ```
+    imagePullSecrets:
+      - name: ghcr-pull
+    ```
