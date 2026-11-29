@@ -74,6 +74,11 @@ func main() {
 // straight away. Any other request goes as sent, so a query without the comment runs as the connection's own
 // user.
 func newHandler(trino http.Handler, lookupEmail func(string) (string, error)) http.Handler {
+	trinoPassword := os.Getenv("TRINO_PASSWORD")
+	if trinoPassword == "" {
+		fmt.Println("Error: TRINO_PASSWORD is not set")
+		os.Exit(1)
+	}
 	return http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
 		fmt.Println(req.Method, req.URL)
 		if req.Method != "POST" {
@@ -115,7 +120,8 @@ func newHandler(trino http.Handler, lookupEmail func(string) (string, error)) ht
 			}
 			fmt.Println("Metabase user", userId, "is", email)
 			req.Header.Set("X-Trino-User", email)
-			req.Header.Set("X-Trino-Original-User", email)
+			req.Header.Set("X-Trino-Original-User", "metabase")
+			req.Header.Set("Authentication", trinoPassword) // How do we do basic auth? Is this where we do it?
 		}
 		trino.ServeHTTP(rw, req)
 	})

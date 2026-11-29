@@ -79,6 +79,10 @@ trino:
     tag: ""
   additionalConfigProperties:
     - http-server.process-forwarded=true
+    - internal-communication.shared-secret=${ENV:INTERNAL_SHARED_SECRET}
+  envFrom:
+    - secretRef:
+        name: trino-internal-secret
   # Only Metabase and Trino's own pods may connect to Trino. Trino believes the X-Trino-User header from any
   # client, so this is what stops other pods from claiming to be someone else. The chart's policy already
   # lets Trino's pods reach each other.
@@ -105,6 +109,9 @@ trino:
         ports:
           - protocol: TCP
             port: 8080
+  auth:
+    passwordAuthSecret: "trino-password"
+
   opa:
     enabled: true
     # The ConfigMap with the policy, which this chart creates unless accessPolicy.create is false.
@@ -117,6 +124,8 @@ trino:
   # keep the two in sync. Coordinator only: the OPA sidecar runs on the coordinator pod, and Trino checks query
   # access there.
   server:
+    config:
+      authenticationType: "PASSWORD"
     coordinatorExtraConfig: |-
       access-control.config-files=/etc/trino/file-access-control.properties,/etc/trino/opa.properties
     # If the number of workers is signifcantly increased, includeCoordinator
@@ -225,6 +234,13 @@ prometheus:
     # only the web pod.
     prefixURL: /prometheus
     baseURL: /prometheus
+
+    extraSecretMounts:
+      - name: trino-password
+        mountPath: /etc/secrets/trino-password
+        subPath: prometheus
+        secretName: trino-password
+        readOnly: true
   rbac:
     create: false
   # Otherwise get warning "would violate PodSecurity"
@@ -269,6 +285,7 @@ prometheus:
     - job_name: 'trino'
       basic_auth:
         username: prometheus
+        password_file: /etc/secrets/trino-password
       static_configs:
         - targets:
           - {{ .Release.Name }}-trino:8080

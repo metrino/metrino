@@ -98,6 +98,8 @@ services:
       - ./trino/file-access-control.properties:/etc/trino/file-access-control.properties:ro
       - ./trino/access-rules.json:/etc/trino/access-rules.json:ro
       - ./trino/opa.properties:/etc/trino/opa.properties:ro
+      - ./trino/password.db:/etc/trino/password.db:ro
+      - ./trino/password-authenticator.properties:/etc/trino/password-authenticator.properties:ro
       - ./trino/group-provider.properties:/etc/trino/group-provider.properties:ro
       # The group file written by metabase-sync.
       - trino-groups:/etc/trino-groups:ro
@@ -219,6 +221,7 @@ services:
       REVERSE_PROXY_HOST: 0.0.0.0
       REVERSE_PROXY_PORT: ${REVERSE_PROXY_PORT:-9090}
       METABASE_KEY_FILE: /shared/key/metabase-api-key
+      TRINO_PASSWORD: metabase-password
     volumes:
       - metabase-api-key:/shared/key
   prometheus:
