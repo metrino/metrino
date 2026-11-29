@@ -6,9 +6,16 @@ chart's setting.
 
 ## Values files
 
-`helm/values.yaml` holds defaults that work on most clusters. Trino uses the official `trinodb/trino` image,
-and there is no ingress. Write your own values file for your cluster, with at least your catalogs and, if you
-want one, an ingress:
+- `helm/values.yaml`: defaults that work on most clusters. Trino uses the official `trinodb/trino` image, and
+  there is no ingress.
+- `deploy/discovery-values.yaml`: VT Discovery's settings. These are its Trino image (see below), the pull
+  secret for ghcr.io, its catalogs, the sample data sources and the openapi plugin they need, and Metabase's
+  hostname. CI deploys with `-f deploy/discovery-values.yaml`.
+
+### Another cluster
+
+Write your own values file in place of `deploy/discovery-values.yaml`, with at least your catalogs and, if
+you want one, an ingress:
 
 ```yaml
 ingress:
@@ -16,7 +23,8 @@ ingress:
   host: metabase.example.org
 ```
 
-Trino runs the official `trinodb/trino` image. To use another, set `trino.image` (the Trino chart's setting).
+The image in `trino/Dockerfile` exists only because the official image needs x86-64-v3 CPUs, which
+Discovery's nodes lack. On newer hardware leave `trino.image` out and the official image is used.
 
 Every cluster also needs:
 
@@ -63,8 +71,8 @@ server for the `openapi` catalog. The Services have the same names as compose's 
 example-jdbc image, so the database starts empty and reloads it on every start; nothing is persisted.
 
 Turning them on also takes their images and their catalogs, plus the openapi plugin on every Trino pod (see
-Plugins). Build the images from `sample-connectors/` and set `sampleConnectors.image.tag`; the chart won't
-render without it.
+Plugins). `deploy/discovery-values.yaml` has all of it. CI builds and pushes the images with the same tag as
+the others and sets `sampleConnectors.image.tag`; the chart won't render without it.
 
 ## Access rules
 
@@ -74,17 +82,18 @@ The rules file is Rego in `package trino` that defines `rules` (see `opa/rules.r
 format). Pass yours with:
 
 ```
-helm upgrade ... --set-file accessPolicy.rules=path/to/rules.rego
+helm upgrade ... --set-file accessPolicy.rules=deploy/opa/rules.rego
 ```
 
 Without a rules file, only Administrators read data, so leaving the flag off a deploy takes everyone else's
 access away until the next deploy that passes it.
 
-OPA loads the rules when the coordinator pod starts. A deploy that changes an image tag starts new pods. After
-one that keeps the same tags, restart the coordinator so the new rules apply:
+OPA loads the rules when the coordinator pod starts. CI's deploys always start new pods, because each one
+sets a new image tag. After a deploy that keeps the same tags, restart the coordinator so the new rules
+apply:
 
 ```
-kubectl rollout restart deployment/metrino-trino-coordinator -n metrino
+kubectl rollout restart deployment/school-data-aggregator-trino-coordinator -n school-data-aggregator
 ```
 
 To bring your own policy instead, create a ConfigMap holding your `.rego` files and set:
@@ -102,32 +111,26 @@ The chart then ignores `accessPolicy.rules`, so put your rules in that ConfigMap
 ## Web frontend
 
 `web.enabled` deploys the docs and admin website (`web/`) in its own pod: oauth2-proxy for Google sign-in, the
-web server, a Metabase sync and a read-only OPA. It is off unless `web.enabled` is true, and then `web.host` is
-required. The settings under `web:`:
+web server, a Metabase sync and a read-only OPA. It is off unless `web.enabled` is true, and then `web.host` and
+`web.image.tag` are required. CI sets the tag, like the others. `deploy/discovery-values.yaml` turns it on. The
+settings under `web:`:
 
-- `host`: the hostname it is served on. Its ingress needs a valid certificate for this name. A wildcard
-  certificate covers only names one level down: `*.example.org` covers `metrino-web.example.org` but not
-  `web.metrino.example.org`.
-- `image`: the web server's image, built from `web/`. `image.tag` defaults to the chart's appVersion; point `image.registry` and
+- `host`: the hostname it is served on. Its ingress needs a valid certificate for this name. On VT Discovery
+  the ingress certificate is `*.discovery.cs.vt.edu`, which covers only names one level down, so the host is
+  `capstone-data-agg-web.discovery.cs.vt.edu` and not a deeper one.
+- `image`: the web server's image, built from `web/`. Set `image.tag`; point `image.registry` and
   `image.repository` at your own registry if you build it yourself.
 - `metabaseLinkUrl`: where the header's Metabase tab points, e.g. the Metabase ingress. The admin page's links
   to Metabase's admin pages (connection settings, table metadata) start there too. It is only a link for
   people's browsers, and the pod's own Metabase sync reaches Metabase another way. Leave it empty for no tab
   and no links.
+- `prometheusLinkUrl`: where the header's Prometheus tab points, e.g. the Prometheus server's ingress
+  (`prometheus.server.ingress`). Only Administrators see the tab. Leave it empty for no tab.
 - `imagePullSecrets` and `ingressAnnotations`: as for Metabase's ingress.
 - `emailDomains`: which Google accounts may sign in, one `--email-domain` for oauth2-proxy each. `["*"]`, the
   default, lets any account sign in; the web server shows nothing to anyone without a Metabase group.
 - `oauth2Proxy.image` and `oauth2Proxy.secretName`: the oauth2-proxy image, and the Secret with `client-id`,
   `client-secret` and `cookie-secret`, created by hand as the README describes. The pod doesn't start without it.
-
-Administrators also see Prometheus on the site, at `/prometheus/` (the header's Prometheus tab). The web server
-passes those requests to the Prometheus server's Service, without the person's session cookie or email, and passes
-on POSTs only to the query API, never to `/-/quit` or `/-/reload`. Prometheus has no ingress of its own, and a
-NetworkPolicy (`helm/templates/prometheus-network-policy.yaml`) admits only the web pod, so without the site
-nobody reaches it. Only connections to Prometheus are restricted: it still scrapes Metabase and Trino. The path
-goes to Prometheus unchanged, so `helm/values.yaml` serves Prometheus under `/prometheus` too
-(`prometheus.server.prefixURL` and `baseURL`, and the self-scrape's `metrics_path`). The chart refuses to render
-the site if `prefixURL` isn't `/prometheus` or `baseURL` doesn't end in it.
 
 The pod's Metabase sync and OPA sidecars repeat the coordinator's settings: the sync is configured like the one in
 `trino.initContainers` in `helm/values.yaml`, and the OPA reads the same policy ConfigMap
@@ -156,11 +159,13 @@ Connector plugins that don't ship with Trino are not in the image. Each one goes
 There are two ways to fill the volume:
 
 - **Download it when the pod starts.** An init container downloads a pinned release into an `emptyDir`
-  and checks its sha256. The pods need to reach the download host.
+  and checks its sha256. `deploy/examples/openapi-plugin-values.yaml` does this for the openapi connector.
+  The pods need to reach the download host. `deploy/discovery-values.yaml` does the same on VT Discovery.
 - **A PersistentVolumeClaim you fill yourself,** for plugins you build or can't download. Copy the
   plugin's jars onto the volume, then mount it read-only at `/usr/lib/trino/plugin/<name>`. If workers
   run on more than one node, the volume needs the ReadOnlyMany or ReadWriteMany access mode.
 
 Helm replaces lists rather than merging them. A values file that sets `coordinator.additionalVolumes`,
 `additionalVolumeMounts` or `initContainers` replaces the entries `helm/values.yaml` sets there, so copy
-those in too.
+those in too. `just test-helm`, which CI runs, checks that the values files in `deploy/` have copied them
+unchanged; add yours to it.
