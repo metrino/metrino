@@ -13,3 +13,6 @@ helm/charts/
 # Vitepress doc
 docs/.vitepress/dist
 docs/.vitepress/cache
+
+# Node packages
+node_modules/
