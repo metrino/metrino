@@ -76,7 +76,16 @@ For additional documentation on Trino helm chart values, read [their official he
     The identityImage values control where the metabase-sync container, which is used to sync user groups between Metabase and Trino, is found.
  * `identityImage.repository`: String, default: `metrino/metrino-identity`
  * `identityImage.tags`: String, default: `""`
- * `additionalConfigProperties`: Any Trino [config property](https://trino.io/docs/current/admin/properties.html) can be set here. List, default: `[http-server.process-forwarded=true]` 
+ * `additionalConfigProperties`: Any Trino [config property](https://trino.io/docs/current/admin/properties.html) can be set here. List, default: `[http-server.process-forwarded=true, internal-communication.shared-secret=${ENV:INTERNAL_SHARED_SECRET}]`
+
+    Password authentication requires a secret that Trino's nodes share, read here from the `INTERNAL_SHARED_SECRET` environment variable (see `envFrom`).
+ * `envFrom`: Environment variables for Trino's pods. By default, `INTERNAL_SHARED_SECRET` from the `trino-internal-secret` Secret, which must be created before the first deploy (see the README). List, default:
+    ```
+    - secretRef:
+        name: trino-internal-secret
+    ```
+ * `server.config.authenticationType`: How clients sign in to Trino. Every client must send a password. String, default: `PASSWORD`
+ * `auth.passwordAuthSecret`: The Secret with Trino's password file (key `password.db`, bcrypt hashes), which Trino mounts, and the plain passwords of its two accounts: `metabase` (key `metabase`, used by the Metabase pod's reverse proxy) and `prometheus` (key `prometheus`, used by Prometheus). It must be created before the first deploy (see the README). String, default: `trino-password`
  * `networkPolicy.enabled`: If enabled, only connections that match the [NetworkPolicy](https://kubernetes.io/docs/concepts/services-networking/network-policies/) in `networkPolicy.ingress will be allowed to connect to Trino. The default policy allows only Trino pods, Metabase, and Prometheus to connect. Boolean, default: `true`
  * `networkPolicy.ingress`: The network policy that is enforced on incoming traffic. List, default:
 
@@ -151,7 +160,8 @@ For additional documentation, see the [Prometheus helm chart's documentaiton](ht
  * `prometheus-node-exporter.enabled`: Whether to collect hardware and OS metrics from the cluster. Boolean, default: `false`
  * `kube-state-metrics.enabled`: Whether to collect metrics on Kubernetes objects. Boolean, default: `false` 
  * `scrapeConfigs`: The default scraping configuration of Prometheus for Kubernetes. By default, most of the scraping types have been disabled in favor of manual setup in `extraScrapeConfigs`. Object.
- * `extraScrapeConfigs`: Additional scraping configuration that is added to Prometheus' config file. The default scrapes Metabase and Trino. String. 
+ * `server.extraSecretMounts`: Mounts the `prometheus` account's password from the `trino-password` Secret, which Prometheus signs in to Trino with. List.
+ * `extraScrapeConfigs`: Additional scraping configuration that is added to Prometheus' config file. The default scrapes Metabase, and Trino as the `prometheus` user. String. 
 
 ## SampleConnectors
 

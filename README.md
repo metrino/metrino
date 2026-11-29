@@ -40,6 +40,14 @@ kubectl rollout restart deployment/metrino-trino-coordinator -n metrino
 kubectl rollout restart deployment/web -n metrino
 ```
 
+### Trino's Secrets
+Trino requires a password from every client. It has two accounts: `metabase`, which the reverse proxy signs in as, and `prometheus`. Create their passwords, and the secret Trino's nodes share, before the first deploy (needs `kubectl`, `just` and `htpasswd`, from apache2-utils):
+
+```
+just create-login-secrets metrino   # trino-password: the password file and both passwords
+just create-shared-secret metrino   # trino-internal-secret
+```
+
 ### Metabase's Trino connection
 Metabase must reach Trino through the reverse proxy, so that each query runs in Trino as the Metabase user who ran it. Trino's access policy gives the connection's own user (`trino`) metadata only, so if the connection still points straight at Trino, every dashboard query is denied.
 

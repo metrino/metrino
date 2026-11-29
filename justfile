@@ -36,3 +36,24 @@ helm-template image_tag:
 	helm template my-amazing-chart ./helm -n abcd \
 		--set trino.identityImage.tag="{{image_tag}}" \
 		-f example-values.yaml
+
+create-login-secrets namespace:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	METABASE_PASSWORD=$(openssl rand -base64 24)
+	PROMETHEUS_PASSWORD=$(openssl rand -base64 24)
+	TEMP_FILE=$(mktemp)
+	trap 'rm -f "$TEMP_FILE"' EXIT
+	echo $METABASE_PASSWORD   | htpasswd -i -B -C 10 $TEMP_FILE metabase
+	echo $PROMETHEUS_PASSWORD | htpasswd -i -B -C 10 $TEMP_FILE prometheus
+	kubectl create secret generic trino-password -n "{{namespace}}" \
+		--from-literal=metabase=$METABASE_PASSWORD \
+		--from-literal=prometheus=$PROMETHEUS_PASSWORD \
+		--from-file=password.db=$TEMP_FILE
+
+create-shared-secret namespace:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	SECRET=$(openssl rand -base64 24)
+	kubectl create secret generic trino-internal-secret -n "{{namespace}}" \
+		--from-literal=INTERNAL_SHARED_SECRET=$SECRET

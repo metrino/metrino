@@ -61,6 +61,11 @@ spec:
               secretKeyRef:
                 name: {{ .Values.metabase.apiKeySecret.name }}
                 key: {{ .Values.metabase.apiKeySecret.key }}
+          - name: TRINO_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: {{ .Values.trino.auth.passwordAuthSecret }}
+                key: "metabase"
       {{- with .Values.metabase.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
