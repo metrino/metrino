@@ -1,13 +1,6 @@
 # Defaults that work on any cluster. Put a cluster's own settings (catalogs, hostnames, pull secrets) in a
 # separate values file passed with -f. See docs/deployment.md.
 
-ingress:
-  # Off by default: the hostname, and the annotations its ingress controller needs, depend on the cluster.
-  enabled: false
-  # The hostname Metabase is served on, required when enabled.
-  host: ""
-  annotations: {}
-
 metabase:
   deployName: metabase-deployment
   image: metabase/metabase:v0.64.x
@@ -18,6 +11,7 @@ metabase:
   apiKeySecret:
     name: metabase-api-key
     key: api-key
+  replicas: 1
 
   database:
     deployName: metabase-database-deployment
@@ -27,28 +21,12 @@ metabase:
     type: postgres
     port: 5432
 
-# Trino's access policy, run by the OPA sidecar on the Trino coordinator: helm/opa/policy.rego, plus the
-# deployment's access rules. See docs/deployment.md.
-accessPolicy:
-  # Set to false to bring your own policy instead: create a ConfigMap holding your .rego files and set
-  # trino.opa.policyConfigMap to its name.
-  create: true
-  # The rules file: Rego in package trino that defines rules (opa/rules.rego is the sample). Pass it with
-  # --set-file accessPolicy.rules=<file>. Left empty, only Administrators read data. Ignored when create is
-  # false: your own ConfigMap then holds the rules.
-  rules: ""
-
-# The sample data sources in sample-connectors/, the same synthetic data compose runs: a Postgres database for
-# the example_jdbc catalog and an HTTP server for the openapi catalog. Off by default. Turning them on also
-# takes their catalogs and the openapi plugin on Trino (see docs/deployment.md).
-sampleConnectors:
+ingress:
+  # Off by default: the hostname, and the annotations its ingress controller needs, depend on the cluster.
   enabled: false
-  image:
-    registry: "ghcr.io"
-    jdbcRepository: "metrino/metrino-example-jdbc"
-    httpRepository: "metrino/metrino-example-http"
-    tag: "" # set by CI
-  imagePullSecrets: []
+  # The hostname Metabase is served on, required when enabled.
+  host: ""
+  annotations: {}
 
 # The web site (web/ and helm/templates/web.yaml): documentation for anyone in a Metabase group, and admin pages
 # and Prometheus (at /prometheus/) for Administrators, behind Google sign-in. Off by default. Its pod runs
@@ -61,23 +39,23 @@ web:
   enabled: false
   # The hostname the site is served on, required when enabled.
   host: ""
+  ingressAnnotations: {}
   # Where the header's Metabase tab and the admin page's links to Metabase point, e.g. https://<ingress.host>.
   # Leave empty for neither.
   metabaseLinkUrl: ""
-  ingressAnnotations: {}
   image:
     registry: ghcr.io
     repository: metrino/metrino-web
     tag: "" # defaults to the chart's appVersion
   imagePullSecrets: []
-  # Passed to oauth2-proxy as --email-domain, one per entry. "*" means any Google account may sign in; the web
-  # server's group check applies regardless, so an account without a Metabase group still sees nothing.
-  emailDomains: ["*"]
   oauth2Proxy:
     image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.5
     # The Secret with keys client-id and client-secret (the Google OAuth client) and cookie-secret. Created by
     # hand.
     secretName: web-oauth2-proxy
+  # Passed to oauth2-proxy as --email-domain, one per entry. "*" means any Google account may sign in; the web
+  # server's group check applies regardless, so an account without a Metabase group still sees nothing.
+  emailDomains: ["*"]
 
 postgresql:
   auth:
@@ -183,7 +161,14 @@ trino:
           allowPrivilegeEscalation: false
           capabilities:
             drop: ["ALL"]
+  server:
+    # If the number of workers is signifcantly increased, includeCoordinator
+    # under nodeScheduler should be set to false.
+    workers: 0
   coordinator:
+    config:
+      nodeScheduler:
+        includeCoordinator: true
     additionalVolumes:
       - name: trino-groups
         emptyDir: {}
@@ -201,7 +186,19 @@ trino:
         # How often Trino rereads the file.
         file.refresh-period=5s
 
+# Trino's access policy, run by the OPA sidecar on the Trino coordinator: helm/opa/policy.rego, plus the
+# deployment's access rules. See docs/deployment.md.
+accessPolicy:
+  # Set to false to bring your own policy instead: create a ConfigMap holding your .rego files and set
+  # trino.opa.policyConfigMap to its name.
+  create: true
+  # The rules file: Rego in package trino that defines rules (opa/rules.rego is the sample). Pass it with
+  # --set-file accessPolicy.rules=<file>. Left empty, only Administrators read data. Ignored when create is
+  # false: your own ConfigMap then holds the rules.
+  rules: ""
+
 prometheus:
+  enabled: false
   server:
     # Administrators see Prometheus at /prometheus/ on the web site, through the web server, which passes the
     # path on unchanged. So Prometheus serves under /prometheus too: prefixURL is where it routes (and where the
@@ -270,3 +267,15 @@ prometheus:
           - source_labels: [__name__]
             regex: ".+_FifteenMinute.+|.+_FiveMinute.+|.+IterativeOptimizer.+|.*io_airlift_http_client_type_HttpClient.+"
             action: drop # dropping some highly granular metrics
+
+# The sample data sources in sample-connectors/, the same synthetic data compose runs: a Postgres database for
+# the example_jdbc catalog and an HTTP server for the openapi catalog. Off by default. Turning them on also
+# takes their catalogs and the openapi plugin on Trino (see docs/deployment.md).
+sampleConnectors:
+  enabled: false
+  image:
+    registry: "ghcr.io"
+    jdbcRepository: "metrino/metrino-example-jdbc"
+    httpRepository: "metrino/metrino-example-http"
+    tag: "" # set by CI
+  imagePullSecrets: []
