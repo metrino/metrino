@@ -9,3 +9,7 @@ helm/charts/
 
 # Go build output (`go build` in web/)
 /web/web
+
+# Vitepress doc
+docs/.vitepress/dist
+docs/.vitepress/cache
