@@ -147,7 +147,7 @@ For additional documentation on Trino helm chart values, read [their official he
     ```
  * `coordinator.additionalConfigFiles`: Files written to the coordinator's `/etc/trino`, keyed by file name. Object, default:
     * `group-provider.properties`: Trino's groups, read from the group file the Metabase sync writes.
-    * `file-access-control.properties` and `access-rules.json`: [file-based access control](https://trino.io/docs/current/security/file-system-access-control.html), a backstop to OPA. Nothing can be written to any catalog, and only the `prometheus` user reads system information such as `/metrics`.
+    * `file-access-control.properties` and `access-rules.json`: [file-based access control](https://trino.io/docs/current/security/file-system-access-control.html), a backstop to OPA. Nothing can be written to any catalog, only the `prometheus` user reads system information such as `/metrics`, and only `metabase`, the account the reverse proxy signs in as, may run queries as another user (never as `prometheus`).
     * `opa.properties`: Points Trino at the OPA sidecar, including the endpoint for asking about all of a query's column masks in one request, which the Trino chart has no setting for.
 
 ## Accesspolicy
