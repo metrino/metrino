@@ -274,7 +274,9 @@ catalog checks.
 These hold for every user, whatever `rules.rego` says:
 
 - **Read-only.** Nobody can create, change or drop anything, or impersonate another user, through Trino.
-  Administrators included.
+  Administrators included. The one exception is impersonation by `metabase`, the Trino account Metabase's
+  reverse proxy signs in as: it runs each query as the Metabase user it's for (or as `trino`, below), but never
+  as `prometheus`.
 - **Names of catalogs, schemas and functions are visible to everyone.** Table and column names are only
   visible where the person can read the table.
 - **Metadata tables** (`information_schema`, `system.jdbc`, `system.metadata`) can be queried by everyone.
@@ -427,9 +429,8 @@ Built as a stack of small pull requests, listed with their tasks in
 - Row-level security, e.g. a teacher sees only their own students. It needs data we don't have yet (which
   school a principal is at, which students a teacher has). Trino only passes OPA the user and their groups,
   so that data would have to be a table Trino can read or data loaded into OPA.
-- Direct Trino access for analysts: Trino OAuth2 with Google (web UI and CLI, needs HTTPS). Metabase would
-  then sign in as a service account, and the proxy's `X-Trino-User` becomes impersonation, which needs an
-  OPA impersonation rule. At that point the proxy should stop overriding `X-Trino-Original-User`.
+- Direct Trino access for analysts: Trino OAuth2 with Google (web UI and CLI). Trino already requires a
+  password over HTTPS, and Metabase's proxy already signs in as its own account and impersonates.
 
 ## Open questions
 

@@ -36,3 +36,68 @@ helm-template image_tag:
 	helm template my-amazing-chart ./helm -n abcd \
 		--set trino.identityImage.tag="{{image_tag}}" \
 		-f example-values.yaml
+
+create-login-secrets namespace:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	METABASE_PASSWORD=$(openssl rand -base64 24)
+	PROMETHEUS_PASSWORD=$(openssl rand -base64 24)
+	TEMP_FILE=$(mktemp)
+	trap 'rm -f "$TEMP_FILE"' EXIT
+	echo $METABASE_PASSWORD   | htpasswd -i -B -C 10 $TEMP_FILE metabase
+	echo $PROMETHEUS_PASSWORD | htpasswd -i -B -C 10 $TEMP_FILE prometheus
+	kubectl create secret generic trino-password -n "{{namespace}}" \
+		--from-literal=metabase=$METABASE_PASSWORD \
+		--from-literal=prometheus=$PROMETHEUS_PASSWORD \
+		--from-file=password.db=$TEMP_FILE
+
+create-shared-secret namespace:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	SECRET=$(openssl rand -base64 24)
+	kubectl create secret generic trino-internal-secret -n "{{namespace}}" \
+		--from-literal=INTERNAL_SHARED_SECRET=$SECRET
+
+# A self-signed certificate for Trino's HTTPS, in two keys: trino.pem (the key and the certificate, which Trino
+# serves) and trino.crt (the certificate alone, which the reverse proxy and Prometheus trust). release is the Helm
+# release name, which names Trino's Service. Valid for 825 days: to renew, delete the Secret, rerun this, and
+# restart Trino, Metabase and Prometheus.
+# Creates the trino-tls Secret: Trino's self-signed certificate for HTTPS.
+create-tls-secret namespace release:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	# The Trino chart's Service name (trino.fullname, assuming no nameOverride or fullnameOverride).
+	HOST="{{release}}-trino"
+	[ "{{release}}" = trino ] && HOST=trino
+	TEMP_DIR=$(mktemp -d)
+	trap 'rm -rf "$TEMP_DIR"' EXIT
+	just trino-cert "$TEMP_DIR" 825 "$HOST" "$HOST.{{namespace}}" \
+		"$HOST.{{namespace}}.svc" "$HOST.{{namespace}}.svc.cluster.local" localhost
+	kubectl create secret generic trino-tls -n "{{namespace}}" \
+		--from-file=trino.pem="$TEMP_DIR/trino.pem" \
+		--from-file=trino.crt="$TEMP_DIR/trino.crt"
+
+# Committed, so compose works without running this; rerun it to replace the certificate. Local dev only: the key
+# is not a secret.
+# Writes compose's self-signed certificate for Trino's HTTPS to trino/tls.
+dev-cert:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	mkdir -p trino/tls
+	just trino-cert trino/tls 3650 trino localhost
+	# Readable by the Trino container's user, whatever user owns the file.
+	chmod 644 trino/tls/trino.pem
+
+# Writes a self-signed certificate for the given DNS names to dir: trino.pem, Trino's keystore (the key and the
+# certificate in one file), and trino.crt, the certificate for clients to trust. Clients such as Go and
+# Prometheus check only the names (subject alternative names), not the CN.
+[private]
+trino-cert dir days +names:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	cd "{{dir}}"
+	SAN=$(printf 'DNS:%s,' {{names}})
+	openssl req -x509 -newkey rsa:2048 -nodes -days {{days}} -subj "/CN=trino" \
+		-addext "subjectAltName=${SAN%,}" -keyout trino.key -out trino.crt
+	cat trino.key trino.crt > trino.pem
+	rm trino.key

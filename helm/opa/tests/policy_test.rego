@@ -112,8 +112,20 @@ test_nobody_writes_or_impersonates if {
 	every operation in ["CreateTable", "InsertIntoTable", "DeleteFromTable", "UpdateTableColumns", "DropTable"] {
 		not trino.allow with input as table_request(operation, admin, table("cat", "public", "open"))
 	}
-	not trino.allow with input as request(admin, {"operation": "ImpersonateUser", "resource": {"user": {"user": "analyst@example.com"}}})
+	every identity in [admin, analyst, connection_user] {
+		not trino.allow with input as impersonate(identity, "teacher@example.com")
+	}
 	not trino.allow with input as request(admin, {"operation": "CreateSchema", "resource": {"schema": {"catalogName": "cat", "schemaName": "s"}}})
+}
+
+test_the_proxy_runs_queries_as_metabase_users_and_the_connection_user if {
+	trino.allow with input as impersonate(proxy_user, "admin@example.com")
+	trino.allow with input as impersonate(proxy_user, "teacher@example.com")
+	trino.allow with input as impersonate(proxy_user, "trino")
+}
+
+test_the_proxy_cannot_run_queries_as_prometheus if {
+	not trino.allow with input as impersonate(proxy_user, "prometheus")
 }
 
 test_nobody_runs_connector_functions_or_procedures if {

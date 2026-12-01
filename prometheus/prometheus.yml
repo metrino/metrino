@@ -7,8 +7,13 @@ scrape_configs:
     static_configs:
       - targets: ["metabase:9191"]
   - job_name: trino
+    # Trino only accepts passwords over HTTPS. Its certificate is self-signed (`just dev-cert`).
+    scheme: https
+    tls_config:
+      ca_file: /etc/trino-tls/trino.crt
     basic_auth:
       username: prometheus
+      password: prometheus-password
     static_configs:
       - targets:
-        - trino:8080
+        - trino:8443

@@ -8,7 +8,6 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"net/http/httputil"
 	"net/url"
 	"os"
 	"regexp"
@@ -33,6 +32,20 @@ func main() {
 		os.Exit(1)
 	}
 
+	// The password of the Trino account the proxy signs in as (trinoUser).
+	trinoPassword := os.Getenv("TRINO_PASSWORD")
+	if trinoPassword == "" {
+		fmt.Println("Error: TRINO_PASSWORD is not set")
+		os.Exit(1)
+	}
+
+	// Trino's certificate (PEM), when it isn't signed by a CA the system trusts, such as a self-signed one.
+	transport, err := trinoTransport(os.Getenv("TRINO_CA_FILE"))
+	if err != nil {
+		fmt.Println("Error: TRINO_CA_FILE:", err)
+		os.Exit(1)
+	}
+
 	client, err := metabase.NewClientFromEnv()
 	if err != nil {
 		fmt.Println("Error:", err)
@@ -53,12 +66,13 @@ func main() {
 		log.Fatal("Unable to parse TRINO_URL", err)
 		return
 	}
-
-	proxy := &httputil.ReverseProxy{
-		Rewrite: func(r *httputil.ProxyRequest) {
-			r.SetURL(trinoServer)
-		},
+	// The proxy sends Trino a password, which must not cross the network in the clear.
+	if trinoServer.Scheme != "https" {
+		fmt.Println("Error: TRINO_URL must be https://")
+		os.Exit(1)
 	}
+
+	proxy := newTrinoProxy(trinoServer, trinoPassword, transport)
 
 	handler := newHandler(proxy, func(userId string) (string, error) {
 		return activeUserEmail(client, userId)
@@ -115,7 +129,6 @@ func newHandler(trino http.Handler, lookupEmail func(string) (string, error)) ht
 			}
 			fmt.Println("Metabase user", userId, "is", email)
 			req.Header.Set("X-Trino-User", email)
-			req.Header.Set("X-Trino-Original-User", email)
 		}
 		trino.ServeHTTP(rw, req)
 	})

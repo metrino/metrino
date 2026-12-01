@@ -79,9 +79,14 @@ trino:
     tag: ""
   additionalConfigProperties:
     - http-server.process-forwarded=true
+    - internal-communication.shared-secret=${ENV:INTERNAL_SHARED_SECRET}
+  envFrom:
+    - secretRef:
+        name: trino-internal-secret
   # Only Metabase and Trino's own pods may connect to Trino. Trino believes the X-Trino-User header from any
   # client, so this is what stops other pods from claiming to be someone else. The chart's policy already
-  # lets Trino's pods reach each other.
+  # lets Trino's pods reach each other, on HTTP (8080). Metabase and Prometheus get only HTTPS (8443), since they
+  # send passwords.
   networkPolicy:
     enabled: true
     ingress:
@@ -94,7 +99,7 @@ trino:
                 app.kubernetes.io/component: metabase
         ports:
           - protocol: TCP
-            port: 8080
+            port: 8443
       - from:
           - podSelector:
               matchLabels:
@@ -104,19 +109,32 @@ trino:
 
         ports:
           - protocol: TCP
-            port: 8080
+            port: 8443
+  auth:
+    passwordAuthSecret: "trino-password"
+
   opa:
     enabled: true
     # The ConfigMap with the policy, which this chart creates unless accessPolicy.create is false.
     policyConfigMap: "trino-opa-policies"
-  # Two system access controls, and Trino allows an operation only if both do: file-based rules (no writes, and
-  # only the prometheus user reads system information such as /metrics, whatever OPA says) and OPA.
+  # Two system access controls, and Trino allows an operation only if both do: file-based rules (no writes, only
+  # the prometheus user reads system information such as /metrics, and only the reverse proxy's metabase account
+  # impersonates, whatever OPA says) and OPA.
   # access-control.config-files is a config.properties setting, so it can't go in accessControl, which the chart
   # writes to access-control.properties (Trino then fails to start: that file must name one access-control.name).
   # Both files are in coordinator.additionalConfigFiles, mounted in /etc/trino. Same as trino/config.properties;
   # keep the two in sync. Coordinator only: the OPA sidecar runs on the coordinator pod, and Trino checks query
   # access there.
   server:
+    config:
+      authenticationType: "PASSWORD"
+      # HTTPS on the coordinator, which Trino requires for passwords, with the certificate from the trino-tls
+      # Secret (coordinator.secretMounts). Same as trino/config.properties; keep the two in sync.
+      https:
+        enabled: true
+        port: 8443
+        keystore:
+          path: /etc/trino/tls/trino.pem
     coordinatorExtraConfig: |-
       access-control.config-files=/etc/trino/file-access-control.properties,/etc/trino/opa.properties
     # If the number of workers is signifcantly increased, includeCoordinator
@@ -168,6 +186,11 @@ trino:
     config:
       nodeScheduler:
         includeCoordinator: true
+    # The self-signed certificate for HTTPS (server.config.https), from `just create-tls-secret`.
+    secretMounts:
+      - name: trino-tls
+        secretName: trino-tls
+        path: /etc/trino/tls
     additionalVolumes:
       - name: trino-groups
         emptyDir: {}
@@ -193,7 +216,11 @@ trino:
         {
           "catalogs": [{ "allow": "read-only" }],
           "queries": [{ "allow": ["execute"] }],
-          "system_information": [{ "user": "prometheus", "allow": ["read"] }]
+          "system_information": [{ "user": "prometheus", "allow": ["read"] }],
+          "impersonation": [
+            { "original_user": "metabase", "new_user": "prometheus", "allow": false },
+            { "original_user": "metabase", "new_user": ".*" }
+          ]
         }
       # Written by hand because the chart has no setting for batch-column-masking-uri, which lets Trino ask OPA
       # for all of a query's column masks in one request.
@@ -225,6 +252,26 @@ prometheus:
     # only the web pod.
     prefixURL: /prometheus
     baseURL: /prometheus
+
+    extraSecretMounts:
+      - name: trino-password
+        mountPath: /etc/secrets/trino-password
+        subPath: prometheus
+        secretName: trino-password
+        readOnly: true
+    # Trino's self-signed certificate (`just create-tls-secret`), to scrape it over HTTPS. Only the certificate:
+    # the Secret's trino.pem has Trino's private key.
+    extraVolumes:
+      - name: trino-tls
+        secret:
+          secretName: trino-tls
+          items:
+            - key: trino.crt
+              path: trino.crt
+    extraVolumeMounts:
+      - name: trino-tls
+        mountPath: /etc/secrets/trino-tls
+        readOnly: true
   rbac:
     create: false
   # Otherwise get warning "would violate PodSecurity"
@@ -267,11 +314,16 @@ prometheus:
         - target_label: __address__
           replacement: {{ .Release.Name }}-metabase-service:9191
     - job_name: 'trino'
+      # Trino only accepts passwords over HTTPS.
+      scheme: https
+      tls_config:
+        ca_file: /etc/secrets/trino-tls/trino.crt
       basic_auth:
         username: prometheus
+        password_file: /etc/secrets/trino-password
       static_configs:
         - targets:
-          - {{ .Release.Name }}-trino:8080
+          - {{ .Release.Name }}-trino:8443
           - {{ .Release.Name }}-trino-worker:8080
       relabel_configs:
         - source_labels: [__address__]
@@ -279,7 +331,7 @@ prometheus:
         - source_labels: [__param_target]
           target_label: instance
         - target_label: __address__
-          replacement: {{ .Release.Name }}-trino:8080
+          replacement: {{ .Release.Name }}-trino:8443
       # Advice from Trino's docs: https://trino.io/docs/current/admin/openmetrics.html
       metric_relabel_configs:
           - source_labels: [__name__]
