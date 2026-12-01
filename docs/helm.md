@@ -105,14 +105,10 @@ For additional documentation on Trino helm chart values, read [their official he
 
   * `opa.enabled`: If true, enables the [Open Policy Agent](https://www.openpolicyagent.org/) sidecar used for access control. Boolean, default: `true`
   * `opa.policyConfigMap`: The name of the ConfigMap containing OPA's rules. The ConfigMap is created automatically by this chart unless `accessPolicy.create` is `false`, which it is not by default. String, default: `trino-opa-policies`
-  * `accessControl.coordinator`: Settings that further configure how Trino uses OPA. More information on the aviable settings can be found in [Trino's documentation](https://trino.io/docs/current/security/opa-access-control.html). Object, default: 
+  * `server.coordinatorExtraConfig`: Lines added to the coordinator's `config.properties`. By default, it turns on two system access controls, file-based rules and OPA (both in `coordinator.additionalConfigFiles`), and Trino allows an operation only if both do. This can't go in the Trino chart's `accessControl` value, which writes `access-control.properties`: that file holds a single access control. String, default:
 
     ```
-    type: properties
-    properties: |-
-      access-control.name=opa
-      opa.policy.uri=http://127.0.0.1:8181/v1/data/trino/allow
-      opa.policy.batch-column-masking-uri=http://127.0.0.1:8181/v1/data/trino/batchColumnMasks
+    access-control.config-files=/etc/trino/file-access-control.properties,/etc/trino/opa.properties
     ```
   
  * `initContainer.coordinator`: A list of [InitContainers](https://kubernetes.io/docs/concepts/workloads/pods/init-containers/) for Trino. By default, it runs metabase-sync, which creates Trino's group file from Metabase's data. As this value is a list, a values file that sets `initContainers.coordinator` must copy the metabase-sync list item from metrino/values.yanl.   
@@ -131,6 +127,10 @@ For additional documentation on Trino helm chart values, read [their official he
       mountPath: /etc/trino-groups
       readOnly: true
     ```
+ * `coordinator.additionalConfigFiles`: Files written to the coordinator's `/etc/trino`, keyed by file name. Object, default:
+    * `group-provider.properties`: Trino's groups, read from the group file the Metabase sync writes.
+    * `file-access-control.properties` and `access-rules.json`: [file-based access control](https://trino.io/docs/current/security/file-system-access-control.html), a backstop to OPA. Nothing can be written to any catalog, and only the `prometheus` user reads system information such as `/metrics`.
+    * `opa.properties`: Points Trino at the OPA sidecar, including the endpoint for asking about all of a query's column masks in one request, which the Trino chart has no setting for.
 
 ## Accesspolicy
  * `create`: If true, the chart automatically creates a ConfigMap containing Trino's access rules from the file specified by `accessPolicy.rules`. Otherwise, the ConfigMap must be created manually and `trino.opa.policyConfigMap` must be set to the name of the manually created ConfigMap. Boolean, default: `true`

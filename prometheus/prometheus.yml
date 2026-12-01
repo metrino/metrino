@@ -8,7 +8,7 @@ scrape_configs:
       - targets: ["metabase:9191"]
   - job_name: trino
     basic_auth:
-      username: trino-user
+      username: prometheus
     static_configs:
       - targets:
         - trino:8080
