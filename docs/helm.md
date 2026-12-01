@@ -85,8 +85,11 @@ For additional documentation on Trino helm chart values, read [their official he
         name: trino-internal-secret
     ```
  * `server.config.authenticationType`: How clients sign in to Trino. Every client must send a password. String, default: `PASSWORD`
+ * `server.config.https.enabled`: Serves HTTPS on the coordinator, which Trino requires for passwords. Plain HTTP stays on for Trino's own pods. Boolean, default: `true`
+ * `server.config.https.port`: Integer, default: `8443`
+ * `server.config.https.keystore.path`: Trino's key and certificate, from `coordinator.secretMounts`. String, default: `/etc/trino/tls/trino.pem`
  * `auth.passwordAuthSecret`: The Secret with Trino's password file (key `password.db`, bcrypt hashes), which Trino mounts, and the plain passwords of its two accounts: `metabase` (key `metabase`, used by the Metabase pod's reverse proxy) and `prometheus` (key `prometheus`, used by Prometheus). It must be created before the first deploy (see the README). String, default: `trino-password`
- * `networkPolicy.enabled`: If enabled, only connections that match the [NetworkPolicy](https://kubernetes.io/docs/concepts/services-networking/network-policies/) in `networkPolicy.ingress will be allowed to connect to Trino. The default policy allows only Trino pods, Metabase, and Prometheus to connect. Boolean, default: `true`
+ * `networkPolicy.enabled`: If enabled, only connections that match the [NetworkPolicy](https://kubernetes.io/docs/concepts/services-networking/network-policies/) in `networkPolicy.ingress will be allowed to connect to Trino. The default policy allows only Trino pods, Metabase, and Prometheus to connect, and Metabase and Prometheus only over HTTPS (8443), since they send passwords. Boolean, default: `true`
  * `networkPolicy.ingress`: The network policy that is enforced on incoming traffic. List, default:
 
     ```yaml
@@ -99,7 +102,7 @@ For additional documentation on Trino helm chart values, read [their official he
               app.kubernetes.io/component: metabase
       ports:
         - protocol: TCP
-          port: 8080
+          port: 8443
     - from:
         - podSelector:
             matchLabels:
@@ -109,7 +112,7 @@ For additional documentation on Trino helm chart values, read [their official he
 
       ports:
         - protocol: TCP
-          port: 8080
+          port: 8443
     ```
 
   * `opa.enabled`: If true, enables the [Open Policy Agent](https://www.openpolicyagent.org/) sidecar used for access control. Boolean, default: `true`
@@ -125,6 +128,12 @@ For additional documentation on Trino helm chart values, read [their official he
 
    The number of workers run alongside the coordinator. The current default is for a low-volume enviroment, and likely should be increased if significant traffic is expected. Additionally, `coordinator.config.nodeScheduler.includeCoordinator` should be set to false if there is a large number of workers.
  * `coordinator.config.nodeScheduler.includeCoordinator`: Boolean, default: `true`
+ * `coordinator.secretMounts`: Secrets mounted on the coordinator. By default, the `trino-tls` Secret at `/etc/trino/tls`: a self-signed certificate for HTTPS, as `trino.pem` (key and certificate, which Trino serves) and `trino.crt` (the certificate alone, which the reverse proxy and Prometheus trust). It must be created before the first deploy (see the README). List, default:
+    ```
+    - name: trino-tls
+      secretName: trino-tls
+      path: /etc/trino/tls
+    ```
  * `coordinator.additionalVolumes`: Volumes added to the coordinator. List, default:
     ```
     - name: trino-groups
@@ -161,7 +170,8 @@ For additional documentation, see the [Prometheus helm chart's documentaiton](ht
  * `kube-state-metrics.enabled`: Whether to collect metrics on Kubernetes objects. Boolean, default: `false` 
  * `scrapeConfigs`: The default scraping configuration of Prometheus for Kubernetes. By default, most of the scraping types have been disabled in favor of manual setup in `extraScrapeConfigs`. Object.
  * `server.extraSecretMounts`: Mounts the `prometheus` account's password from the `trino-password` Secret, which Prometheus signs in to Trino with. List.
- * `extraScrapeConfigs`: Additional scraping configuration that is added to Prometheus' config file. The default scrapes Metabase, and Trino as the `prometheus` user. String. 
+ * `server.extraVolumes` and `server.extraVolumeMounts`: Mount Trino's certificate, only `trino.crt` from the `trino-tls` Secret, so Prometheus can check it when scraping Trino over HTTPS. List.
+ * `extraScrapeConfigs`: Additional scraping configuration that is added to Prometheus' config file. The default scrapes Metabase, and Trino over HTTPS as the `prometheus` user. String. 
 
 ## SampleConnectors
 
