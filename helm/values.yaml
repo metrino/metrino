@@ -117,8 +117,9 @@ trino:
     enabled: true
     # The ConfigMap with the policy, which this chart creates unless accessPolicy.create is false.
     policyConfigMap: "trino-opa-policies"
-  # Two system access controls, and Trino allows an operation only if both do: file-based rules (no writes, and
-  # only the prometheus user reads system information such as /metrics, whatever OPA says) and OPA.
+  # Two system access controls, and Trino allows an operation only if both do: file-based rules (no writes, only
+  # the prometheus user reads system information such as /metrics, and only the reverse proxy's metabase account
+  # impersonates, whatever OPA says) and OPA.
   # access-control.config-files is a config.properties setting, so it can't go in accessControl, which the chart
   # writes to access-control.properties (Trino then fails to start: that file must name one access-control.name).
   # Both files are in coordinator.additionalConfigFiles, mounted in /etc/trino. Same as trino/config.properties;
@@ -215,7 +216,11 @@ trino:
         {
           "catalogs": [{ "allow": "read-only" }],
           "queries": [{ "allow": ["execute"] }],
-          "system_information": [{ "user": "prometheus", "allow": ["read"] }]
+          "system_information": [{ "user": "prometheus", "allow": ["read"] }],
+          "impersonation": [
+            { "original_user": "metabase", "new_user": "prometheus", "allow": false },
+            { "original_user": "metabase", "new_user": ".*" }
+          ]
         }
       # Written by hand because the chart has no setting for batch-column-masking-uri, which lets Trino ask OPA
       # for all of a query's column masks in one request.

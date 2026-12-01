@@ -1,5 +1,9 @@
 {
   "catalogs": [{ "allow": "read-only" }],
   "queries": [{ "allow": ["execute"] }],
-  "system_information": [{ "user": "prometheus", "allow": ["read"] }]
+  "system_information": [{ "user": "prometheus", "allow": ["read"] }],
+  "impersonation": [
+    { "original_user": "metabase", "new_user": "prometheus", "allow": false },
+    { "original_user": "metabase", "new_user": ".*" }
+  ]
 }

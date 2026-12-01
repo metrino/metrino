@@ -13,6 +13,10 @@ admin_group := "Administrators"
 # those scans work: Metabase stores the values they find and shows them to everyone in filter dropdowns.
 connection_user := "trino"
 
+# The Trino account the Metabase pod's reverse proxy signs in as. It runs each query as the Metabase user the
+# query is for, or as connection_user for Metabase's own queries, by impersonating them.
+proxy_user := "metabase"
+
 user := input.context.identity.user
 
 groups := input.context.identity.groups
@@ -26,10 +30,10 @@ operation := input.action.operation
 resource := input.action.resource
 
 # Only the operations allowed below are allowed. Everything else, such as creating, changing or dropping
-# anything or impersonating another user, is denied for everyone, Administrators included. That includes
-# connector functions and procedures (ExecuteFunction, ExecuteProcedure, ExecuteTableProcedure): some, like
-# the PostgreSQL connector's system.query and system.execute, send raw SQL to the source and would bypass
-# these rules.
+# anything or impersonating another user (except proxy_user), is denied for everyone, Administrators included.
+# That includes connector functions and procedures (ExecuteFunction, ExecuteProcedure, ExecuteTableProcedure):
+# some, like the PostgreSQL connector's system.query and system.execute, send raw SQL to the source and would
+# bypass these rules.
 default allow := false
 
 # Running a query at all. Each table the query reads is checked separately.
@@ -62,6 +66,13 @@ allow if {
 allow if {
 	user == connection_user
 	operation in {"FilterTables", "ShowColumns", "FilterColumns"}
+}
+
+# The reverse proxy runs queries as other users. Not as prometheus, which reads system information.
+allow if {
+	operation == "ImpersonateUser"
+	user == proxy_user
+	resource.user.user != "prometheus"
 }
 
 is_metadata_table(table) if table.schemaName == "information_schema"
