@@ -90,6 +90,8 @@ services:
     image: trinodb/trino:484
     ports:
       - 8090:8080
+      # HTTPS, which Trino requires for passwords, e.g. for the Trino CLI with --cacert trino/tls/trino.crt.
+      - 8443:8443
     volumes:
       # The sample catalogs. The image has none of its own beyond Trino's defaults, which this hides.
       - ./trino/catalog:/etc/trino/catalog:ro
@@ -100,6 +102,8 @@ services:
       - ./trino/opa.properties:/etc/trino/opa.properties:ro
       - ./trino/password.db:/etc/trino/password.db:ro
       - ./trino/password-authenticator.properties:/etc/trino/password-authenticator.properties:ro
+      # The self-signed certificate for HTTPS (`just dev-cert`).
+      - ./trino/tls/trino.pem:/etc/trino/tls/trino.pem:ro
       - ./trino/group-provider.properties:/etc/trino/group-provider.properties:ro
       # The group file written by metabase-sync.
       - trino-groups:/etc/trino-groups:ro
@@ -213,7 +217,9 @@ services:
       trino:
         condition: service_started
     environment:
-      TRINO_URL: ${TRINO_URL:-http://trino:8080}
+      TRINO_URL: ${TRINO_URL:-https://trino:8443}
+      # Trino's self-signed certificate (`just dev-cert`), the only one the proxy trusts.
+      TRINO_CA_FILE: /etc/trino-tls/trino.crt
       METABASE_URL: ${METABASE_URL:-http://metabase:3000}
       # Empty means read the key that metabase-setup writes to METABASE_KEY_FILE.
       METABASE_API_KEY: ${METABASE_API_KEY:-}
@@ -224,6 +230,7 @@ services:
       TRINO_PASSWORD: metabase-password
     volumes:
       - metabase-api-key:/shared/key
+      - ./trino/tls/trino.crt:/etc/trino-tls/trino.crt:ro
   prometheus:
     image: prom/prometheus
     command:
@@ -237,6 +244,8 @@ services:
     volumes:
       - ./prometheus:/etc/prometheus
       - prom-data:/prometheus
+      # Trino's self-signed certificate (`just dev-cert`), to scrape it over HTTPS.
+      - ./trino/tls/trino.crt:/etc/trino-tls/trino.crt:ro
 
 
   # The docs and admin website (web/). Kubernetes puts oauth2-proxy in front of it; here there is none, so
