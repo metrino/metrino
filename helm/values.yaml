@@ -1,5 +1,5 @@
 # Defaults that work on any cluster. Put a cluster's own settings (catalogs, hostnames, pull secrets) in a
-# separate values file passed with -f. See docs/deployment.md.
+# separate values file passed with -f. See .agents/specs/2026-10-29-deployment-design.md.
 
 metabase:
   deployName: metabase-deployment
@@ -65,7 +65,7 @@ postgresql:
 
 trino:
   # The Trino chart's default image, official trinodb/trino, unless a values file sets trino.image.
-  # Catalogs go in trino.catalogs (see docs/deployment.md). The Trino chart adds its tpch and tpcds test
+  # Catalogs go in trino.catalogs (see .agents/specs/2026-10-29-deployment-design.md). The Trino chart adds its tpch and tpcds test
   # catalogs unless you set them to null.
   # The image built from trino/identity, with the Metabase pod's reverse proxy sidecar and the coordinator's
   # Metabase sync sidecar. It's under trino, not at the top level, because the Metabase sync is in initContainers
@@ -240,7 +240,7 @@ trino:
         opa.policy.batch-column-masking-uri=http://127.0.0.1:8181/v1/data/trino/batchColumnMasks
 
 # Trino's access policy, run by the OPA sidecar on the Trino coordinator: helm/opa/policy.rego, plus the
-# deployment's access rules. See docs/deployment.md.
+# deployment's access rules. See .agents/specs/2026-10-29-deployment-design.md.
 accessPolicy:
   # Set to false to bring your own policy instead: create a ConfigMap holding your .rego files and set
   # trino.opa.policyConfigMap to its name.
@@ -348,7 +348,7 @@ prometheus:
 
 # The sample data sources in sample-connectors/, the same synthetic data compose runs: a Postgres database for
 # the example_jdbc catalog and an HTTP server for the openapi catalog. Off by default. Turning them on also
-# takes their catalogs and the openapi plugin on Trino (see docs/deployment.md).
+# takes their catalogs and the openapi plugin on Trino (see .agents/specs/2026-10-29-deployment-design.md).
 sampleConnectors:
   enabled: false
   image:
