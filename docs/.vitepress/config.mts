@@ -17,9 +17,13 @@ export default defineConfig({
         text: 'Examples',
         items: [
           { text: 'Markdown Examples', link: '/markdown-examples' },
-          { text: 'Runtime API Examples', link: '/api-examples' },
-          { text: 'Identity and Access', link: '/identity-and-access' },
-          { text: 'Deployment', link: '/deployment' }
+          { text: 'Runtime API Examples', link: '/api-examples' }
+        ]
+      },
+      {
+        text: 'Deployment',
+        items: [
+          { text: 'Helm Chart Options', link: '/helm' }
         ]
       },
       {
