@@ -5,12 +5,12 @@ Metrino (Metabase + Trino) puts Metabase dashboards on top of Trino, with per-us
 ## Deployment
 Trino has no ingress. Only the Metabase pod can reach it, inside the cluster, because Trino believes whatever user name a client sends.
 
-The chart's settings, and how to add catalogs and plugins or write a values file for your cluster, are in [docs/deployment.md](docs/deployment.md).
+The chart's settings, and how to add catalogs and plugins or write a values file for your cluster, are in [.agents/specs/2026-10-29-deployment-design.md](.agents/specs/2026-10-29-deployment-design.md).
 
 These sections assume you can access your cluster via `kubectl`. Set up a [kubeconfig](https://kubernetes.io/docs/concepts/configuration/organize-cluster-access-kubeconfig/) if you have not already.
 
 ### Installing
-Write a values file for your cluster (see [docs/deployment.md](docs/deployment.md)) and a rules file for who can read what (see `opa/rules.rego` for the format), then:
+Write a values file for your cluster (see [.agents/specs/2026-10-29-deployment-design.md](.agents/specs/2026-10-29-deployment-design.md)) and a rules file for who can read what (see `opa/rules.rego` for the format), then:
 
 ```
 helm dependency build ./helm
@@ -77,7 +77,7 @@ Every Trino connection in Metabase must use this address. The admin page (see We
 Each Metabase database reads one Trino catalog. To use the sample data sources (`sampleConnectors.enabled`), add a database for it under Admin > Databases > Add database: Starburst, Host `127.0.0.1`, Port `9090` (as above), Username `trino`, SSL off, Optimized prepared statements on, and Catalog `example_jdbc`. Add another with Catalog `openapi` for the HTTP source.
 
 ### Users and roles
-Users and their roles live in Metabase (see `docs/identity-and-access.md`). An admin adds each person under Admin > People, with the email they sign in with, and puts them in the group for their role. The Metabase sync copies every group except All Users to Trino every 30 seconds, under the group's Metabase name:
+Users and their roles live in Metabase (see `.agents/specs/2026-10-29-identity-and-access-design.md`). An admin adds each person under Admin > People, with the email they sign in with, and puts them in the group for their role. The Metabase sync copies every group except All Users to Trino every 30 seconds, under the group's Metabase name:
 
 Administrators read everything. Every other group reads what the deployment's rules file allows. With compose's sample rules (`opa/rules.rego`):
 
@@ -97,10 +97,10 @@ kubectl logs deploy/metrino-trino-coordinator -c metabase-sync -n metrino
 
 It should show `metabase-sync: wrote /groups/group.txt (Administrators: 1, Analysts: 1, Teachers: 1)`. Deactivating someone in Metabase stops their queries straight away (the proxy checks Metabase on every query) and removes them from the next file.
 
-To change what a group can read, edit your deployment's rules file (`opa/rules.rego` for compose) and update its tests to match. The comment at the top of `rules.rego` explains the format, and `docs/identity-and-access.md` has examples.
+To change what a group can read, edit your deployment's rules file (`opa/rules.rego` for compose) and update its tests to match. The comment at the top of `rules.rego` explains the format, and `.agents/specs/2026-10-29-identity-and-access-design.md` has examples.
 
 ### Web frontend
-The docs and admin website (`web/`) shows docs to anyone in a Metabase group and the admin pages to Administrators. On a cluster people sign in with Google through oauth2-proxy, and the web server trusts the email it passes in `X-Forwarded-Email`. In compose there is no oauth2-proxy: the site is at `localhost:8000`, and you set the header yourself, e.g. `curl -H 'X-Forwarded-Email: admin@example.com' localhost:8000/admin/`. Compose publishes the port on `127.0.0.1` only, since anyone who could reach it could send any `X-Forwarded-Email`. The compose web OPA doesn't watch its files, so after changing `helm/opa/policy.rego` or `opa/rules.rego`, run `docker compose restart web-opa`. What the admin access page shows and warns about is in `docs/identity-and-access.md`.
+The docs and admin website (`web/`) shows docs to anyone in a Metabase group and the admin pages to Administrators. On a cluster people sign in with Google through oauth2-proxy, and the web server trusts the email it passes in `X-Forwarded-Email`. In compose there is no oauth2-proxy: the site is at `localhost:8000`, and you set the header yourself, e.g. `curl -H 'X-Forwarded-Email: admin@example.com' localhost:8000/admin/`. Compose publishes the port on `127.0.0.1` only, since anyone who could reach it could send any `X-Forwarded-Email`. The compose web OPA doesn't watch its files, so after changing `helm/opa/policy.rego` or `opa/rules.rego`, run `docker compose restart web-opa`. What the admin access page shows and warns about is in `.agents/specs/2026-10-29-identity-and-access-design.md`.
 
 #### Deploying
 The web pod needs two things before the first deploy that includes it. Without the Secret, the pod doesn't start.
