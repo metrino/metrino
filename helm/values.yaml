@@ -8,6 +8,7 @@ metabase:
   # point at it (see README.md); the web pod's sync checks that they do.
   reverseProxyPort: 9090
   # An admin API key, for the reverse proxy's user lookups and the Metabase sync. Created by hand, see README.md.
+  # Optional: the pods start without it and read it from a file, so creating or rotating it needs no restart.
   apiKeySecret:
     name: metabase-api-key
     key: api-key
@@ -156,12 +157,10 @@ trino:
           # The Metabase Service (metabase-service.yaml), port 80. The chart's helper works here: it only uses .Release.
           - name: METABASE_URL
             value: '{{ include "metrino.metabase.url" . }}'
-          # The same Secret as metabase.apiKeySecret (this file can't refer to it).
-          - name: METABASE_API_KEY
-            valueFrom:
-              secretKeyRef:
-                name: metabase-api-key
-                key: api-key
+          # Read on every sync from the metabase-api-key volume below. Until the Secret exists, the sync keeps the
+          # empty group file it writes at startup, so Trino starts with no groups.
+          - name: METABASE_KEY_FILE
+            value: /etc/metabase-api-key/api-key
           - name: GROUP_FILE
             value: /groups/group.txt
           - name: SYNC_INTERVAL
@@ -174,6 +173,9 @@ trino:
         volumeMounts:
           - name: trino-groups
             mountPath: /groups
+          - name: metabase-api-key
+            mountPath: /etc/metabase-api-key
+            readOnly: true
         securityContext:
           # The image's nobody user. Given as a number so Kubernetes can check runAsNonRoot.
           runAsNonRoot: true
@@ -194,6 +196,12 @@ trino:
     additionalVolumes:
       - name: trino-groups
         emptyDir: {}
+      # The same Secret as metabase.apiKeySecret (this file can't refer to it). Optional, as in
+      # metabase-deployment.yaml.
+      - name: metabase-api-key
+        secret:
+          secretName: metabase-api-key
+          optional: true
     additionalVolumeMounts:
       - name: trino-groups
         mountPath: /etc/trino-groups
