@@ -21,6 +21,7 @@
 .idea/
 *.tmproj
 .vscode/
-# Policy tests; only opa/*.rego is deployed.
-opa/tests/
+# The access policy's tests (opa/tests/) ship with the chart, so deployments can test their own rules
+# against the exact policy they install. They never reach the cluster: opa-configmap.tpl only loads
+# opa/*.rego. The web OPA's tests aren't useful outside this repo, so they stay out.
 opa-web/tests/
