@@ -23,21 +23,20 @@ helm upgrade --install metrino ./helm -n metrino --create-namespace \
 Also set `sampleConnectors.image.tag` if you turn those on. `web.image.tag` defaults to the chart's appVersion.
 
 ### Metabase API key
-The reverse proxy (a sidecar in the Metabase pod) uses a Metabase API key to look up which user ran each query, and the Metabase sync (a sidecar in the Trino coordinator pod) uses it to read users and groups. The web panel's pod (when `web.enabled` is true) runs its own Metabase sync with it too. Each reads the key from the `metabase-api-key` Secret, and none of these pods starts until that Secret exists. Create it by hand before the first deploy:
+The reverse proxy (a sidecar in the Metabase pod) uses a Metabase API key to look up which user ran each query, and the Metabase sync (a sidecar in the Trino coordinator pod) uses it to read users and groups. The web panel's pod (when `web.enabled` is true) runs its own Metabase sync with it too. Each reads the key from a file mounted from the `metabase-api-key` Secret. The Secret is optional, so the pods start without it, but until it exists queries through the proxy fail and the Metabase syncs keep the empty group file they write at startup, so nobody is in any group.
+
+Once Metabase is up, create the key under Admin > Settings > Authentication > API keys, in the Administrators group, then create the Secret:
 
 ```
 kubectl create secret generic metabase-api-key -n metrino \
   --from-literal=api-key=<metabase-api-key>
 ```
 
-Create the key in Metabase under Admin > Settings > Authentication > API keys, in the Administrators group. On a fresh install Metabase isn't running yet, so create the Secret with a placeholder value first. Until the real key is in place, queries through the proxy fail. Once Metabase is up, create the key, replace the placeholder (also how to rotate the key), and restart Metabase, the Trino coordinator and, where the web frontend is on, the web pod so the proxy and the Metabase syncs read it. A Metabase sync that can't read Metabase with its old key keeps the last group file, so a pod that isn't restarted serves stale groups:
+The proxy and the Metabase syncs read the file on every request, and Kubernetes updates it within about a minute of the Secret being created or changed, so nothing needs a restart. To rotate the key, replace the Secret:
 
 ```
 kubectl create secret generic metabase-api-key -n metrino \
   --from-literal=api-key=<metabase-api-key> --dry-run=client -o yaml | kubectl apply -f -
-kubectl rollout restart deployment/metabase-deployment -n metrino
-kubectl rollout restart deployment/metrino-trino-coordinator -n metrino
-kubectl rollout restart deployment/web -n metrino
 ```
 
 ### Trino's Secrets
@@ -114,7 +113,7 @@ kubectl create secret generic web-oauth2-proxy -n metrino \
   --from-literal=cookie-secret="$(openssl rand -base64 32 | tr -- '+/' '-_')"
 ```
 
-The pod's Metabase sync reads the `metabase-api-key` Secret too, so restart the web pod after rotating that key (see Metabase API key).
+The pod's Metabase sync reads the `metabase-api-key` Secret too, and picks up a new key without a restart (see Metabase API key).
 
 To check it worked, sign in at `https://<web-host>`, then read each container's log. The Metabase sync logs the same line as the coordinator's, and oauth2-proxy logs each sign-in:
 
