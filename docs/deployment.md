@@ -164,10 +164,13 @@ ingress:
 
 For the ingress to work, your cluster needs an [ingress controller](https://kubernetes.io/docs/concepts/services-networking/ingress-controllers/), and the web address needs to point at it. If you're not sure about either, ask whoever manages your cluster. The rest of the chart's settings, like the [access rules](./helm.md#accesspolicy) and the [web panel](./web-panel.md), are listed in the [Helm Chart Options](./helm.md).
 
+You'll also need a rules file, which says which Metabase groups can read which data. Without one, only Metabase's Administrators can read anything. [Open Policy Agent](./opa.md) explains how to write one; save it as `rules.rego`.
+
 Then install the chart:
 
 ```
-helm install <app-name> oci://ghcr.io/metrino/metrino/charts/metrino -n <namespace> -f values.yaml
+helm install <app-name> oci://ghcr.io/metrino/metrino/charts/metrino -n <namespace> -f values.yaml \
+  --set-file accessPolicy.rules=rules.rego
 ```
 
 It can take a few minutes for everything to start. You can check on it with `kubectl get pods -n <namespace>`, where every pod should eventually say `Running`. [Looking inside your cluster](./cluster-tools.md#looking-inside-your-cluster) has other tools you can use to check on it too. You can then find the host/URL you can access your deployment at:
@@ -182,10 +185,11 @@ Once Metabase opens in your browser, the next step is [setting up Metabase](./me
 
 ### Upgrading
 
-If you use the deploy template, change `metrino_version` at the top of your repo's `justfile` to the new version, commit and push, and run the Deploy workflow. Otherwise, to change your settings or move to a newer version of the chart, run `helm upgrade` with the same app name and values file:
+If you use the deploy template, change `metrino_version` at the top of your repo's `justfile` to the new version, commit and push, and run the Deploy workflow. Otherwise, to change your settings or move to a newer version of the chart, run `helm upgrade` with the same app name, values file and rules file (if you leave out the rules file, only Administrators will be able to read anything):
 
 ```
-helm upgrade <app-name> oci://ghcr.io/metrino/metrino/charts/metrino -n <namespace> -f values.yaml
+helm upgrade <app-name> oci://ghcr.io/metrino/metrino/charts/metrino -n <namespace> -f values.yaml \
+  --set-file accessPolicy.rules=rules.rego
 ```
 
 ### Renewing Trino's certificate
