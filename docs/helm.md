@@ -7,16 +7,18 @@ The following settings configure how Metabase is deployed. User administration, 
  * `deployName`: The name of the Metabase service. String, default: `metabase-deployment` 
  * `image`: The version of Metabase used. String, default: `metabase/metabase:v0.64.x`
  * `reverseProxyPort`: The port the reverse proxy that sits between Metabase and Trino listens on. Integer, default: `9090`
- * `apiKeySecret.name`: This value should be changed from its default. String, default: `metabase-api-key`
+ * `apiKeySecret.name`: If you change this, also change the `metabase-api-key` volume in `trino.coordinator.additionalVolumes` to match, since the Trino chart's values can't refer to this one. String, default: `metabase-api-key`
    
-    The reverse proxy (a sidecar in the Metabase pod) uses a Metabase API key to look up which user ran each query, and the Metabase sync (a sidecar in the Trino coordinator pod) uses it to read users and groups. The web panel's pod (when `web.enabled` is true) runs its own Metabase sync with it too. Each reads the key from the `metabase-api-key` Secret, and none of these pods starts until that Secret exists. Create it by hand before the first deploy:
+    The reverse proxy (a sidecar in the Metabase pod) uses a Metabase API key to look up which user ran each query, and the Metabase sync (a sidecar in the Trino coordinator pod) uses it to read users and groups. The web panel's pod (when `web.enabled` is true) runs its own Metabase sync with it too. Each reads the key from a file mounted from the `metabase-api-key` Secret. The Secret is optional, so the pods start without it, but until it exists queries through the proxy fail and nobody is in any group.
+
+    Once Metabase is up, create the key in Metabase under Admin > Settings > Authentication > API keys, in the Administrators group, then create the Secret:
 
     ```
     kubectl create secret generic metabase-api-key -n metrino \
       --from-literal=api-key=<metabase-api-key>
     ```
-    
-    Create the key in Metabase under Admin > Settings > Authentication > API keys, in the Administrators group. On a fresh install Metabase isn't running yet, so create the Secret with a placeholder value first. Until the real key is in place, queries through the proxy fail. Once Metabase is up, create the key, replace the placeholder (also how to rotate the key), and restart Metabase, the Trino coordinator and, where the web frontend is on, the web pod so the proxy and the Metabase syncs read it. A Metabase sync that can't read Metabase with its old key keeps the last group file, so a pod that isn't restarted serves stale groups:
+
+    The pods pick up the key within about a minute, and a rotated one the same way, without a restart. See [Rotating the API key](./metabase-setup.md#rotating-the-api-key).
  * `apiKeySecret.key` String, default: `api-key`
  * `replicas`: The number of Metabase pods that are running. Integer, default: `1`
 
@@ -138,6 +140,10 @@ For additional documentation on Trino helm chart values, read [their official he
     ```
     - name: trino-groups
       emptyDir: {}
+    - name: metabase-api-key
+      secret:
+        secretName: metabase-api-key
+        optional: true
     ```
  * `coordinator.additionalVolumeMounts`: Volume mounts added to the coordinator. List, default:
     ```
