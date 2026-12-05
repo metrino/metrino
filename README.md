@@ -23,7 +23,7 @@ helm upgrade --install metrino ./helm -n metrino --create-namespace \
 Also set `sampleConnectors.image.tag` if you turn those on. `web.image.tag` defaults to the chart's appVersion.
 
 ### Metabase API key
-The reverse proxy (a sidecar in the Metabase pod) uses a Metabase API key to look up which user ran each query, and the Metabase sync (a sidecar in the Trino coordinator pod) uses it to read users and groups. The web frontend's pod (when `web.enabled` is true) runs its own Metabase sync with it too. Each reads the key from the `metabase-api-key` Secret, and none of these pods starts until that Secret exists. Create it by hand before the first deploy:
+The reverse proxy (a sidecar in the Metabase pod) uses a Metabase API key to look up which user ran each query, and the Metabase sync (a sidecar in the Trino coordinator pod) uses it to read users and groups. The web panel's pod (when `web.enabled` is true) runs its own Metabase sync with it too. Each reads the key from the `metabase-api-key` Secret, and none of these pods starts until that Secret exists. Create it by hand before the first deploy:
 
 ```
 kubectl create secret generic metabase-api-key -n metrino \
@@ -72,7 +72,7 @@ kubectl logs deploy/metabase-deployment -c trino-reverse-proxy -n metrino
 
 Each query should log a line like `Metabase user 7 is alice@example.com`.
 
-Every Trino connection in Metabase must use this address. The admin page (see Web frontend) compares each connection's host and port with the proxy's, and for one that doesn't match it warns that the connection bypasses the proxy and leaves its tables out.
+Every Trino connection in Metabase must use this address. The admin page (see Web panel) compares each connection's host and port with the proxy's, and for one that doesn't match it warns that the connection bypasses the proxy and leaves its tables out.
 
 Each Metabase database reads one Trino catalog. To use the sample data sources (`sampleConnectors.enabled`), add a database for it under Admin > Databases > Add database: Starburst, Host `127.0.0.1`, Port `9090` (as above), Username `trino`, SSL off, Optimized prepared statements on, and Catalog `example_jdbc`. Add another with Catalog `openapi` for the HTTP source.
 
@@ -99,7 +99,7 @@ It should show `metabase-sync: wrote /groups/group.txt (Administrators: 1, Analy
 
 To change what a group can read, edit your deployment's rules file (`opa/rules.rego` for compose) and update its tests to match. The comment at the top of `rules.rego` explains the format, and `.agents/specs/2026-10-29-identity-and-access-design.md` has examples.
 
-### Web frontend
+### Web panel
 The docs and admin website (`web/`) shows docs to anyone in a Metabase group and the admin pages to Administrators. On a cluster people sign in with Google through oauth2-proxy, and the web server trusts the email it passes in `X-Forwarded-Email`. In compose there is no oauth2-proxy: the site is at `localhost:8000`, and you set the header yourself, e.g. `curl -H 'X-Forwarded-Email: admin@example.com' localhost:8000/admin/`. Compose publishes the port on `127.0.0.1` only, since anyone who could reach it could send any `X-Forwarded-Email`. The compose web OPA doesn't watch its files, so after changing `helm/opa/policy.rego` or `opa/rules.rego`, run `docker compose restart web-opa`. What the admin access page shows and warns about is in `.agents/specs/2026-10-29-identity-and-access-design.md`.
 
 #### Deploying
