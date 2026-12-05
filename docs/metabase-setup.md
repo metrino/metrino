@@ -118,13 +118,13 @@ If someone leaves, open the menu next to their name in **Admin** > **People** an
 
 Sign in as someone in one of your groups (or ask them to), open a table they should be able to read, and make sure it loads.
 
-You can also look at the logs to see what Metrino is doing. Each query through the reverse proxy logs a line like `Metabase user 7 is alice@example.org`:
+You can also look at the logs to see what Metrino is doing. The commands below use `kubectl`, but you can also read the same logs in your cloud provider's console or another tool from [Looking inside your cluster](./cluster-tools.md#looking-inside-your-cluster). Each query through the reverse proxy logs a line like `Metabase user 7 is alice@example.org`:
 
 ```bash
 kubectl logs deploy/metabase-deployment -c trino-reverse-proxy -n <namespace>
 ```
 
-And each time the groups change, Metrino logs how many people are in each one, like `metabase-sync: wrote /groups/group.txt (Administrators: 1, Analysts: 3)`. If your app is named `trino`, the deployment is just `trino-coordinator`:
+And each time the groups change, Metrino logs how many people are in each one, like `metabase-sync: wrote /groups/group.txt (Administrators: 1, Analysts: 3)`:
 
 ```bash
 kubectl logs deploy/<app-name>-trino-coordinator -c metabase-sync -n <namespace>

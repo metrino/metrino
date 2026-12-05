@@ -4,7 +4,9 @@ outline: [2, 3]
 
 # Deployment Overview
 
-This application is packaged as a [Helm Chart](https://helm.sh/docs/topics/charts/) that is to be installed on a [Kubernetes Cluster](https://kubernetes.io/docs/concepts/architecture/).
+This application is packaged as a [Helm Chart](https://helm.sh/docs/topics/charts/) that is to be installed on a [Kubernetes Cluster](https://kubernetes.io/docs/concepts/architecture/). If you don't have a cluster yet, [Working with Your Cluster](./cluster-tools.md) explains how to get one.
+
+This guide describes the way we recommend deploying Metrino, but it's an opinionated one. There are plenty of other ways to deploy and manage a Helm chart, and if your organization already has its own, you can use the chart with those instead.
 
 ## Prerequisites
 
@@ -21,13 +23,9 @@ The commands on this page are written for a Linux or macOS terminal. On Windows,
 
 ### Getting a Kubeconfig
 
-You will also need a [Kubeconfig](https://kubernetes.io/docs/concepts/configuration/organize-cluster-access-kubeconfig/) file, which tells `kubectl` and `helm` how to connect to your cluster. How you get this file depends on where your cluster is hosted. If you are using a major cloud provider, you can follow their guide:
+You will also need a [Kubeconfig](https://kubernetes.io/docs/concepts/configuration/organize-cluster-access-kubeconfig/) file, which tells `kubectl` and `helm` how to connect to your cluster. How you get this file depends on where your cluster is hosted, and [Connecting to your cluster](./cluster-tools.md#connecting-to-your-cluster) explains how for each cloud provider. If your IT team runs the cluster, ask them for a kubeconfig file instead.
 
-- [AWS Elastic Kubernetes Service](https://docs.aws.amazon.com/eks/latest/userguide/create-kubeconfig.html)
-- [Google Kubernetes Engine](https://docs.cloud.google.com/kubernetes-engine/docs/how-to/cluster-access-for-kubectl)
-- [Azure Kubernetes Service](https://learn.microsoft.com/en-us/azure/aks/learn/quick-kubernetes-deploy-cli#connect-to-the-cluster)
-
-If your IT team runs the cluster, ask them for a kubeconfig file instead. To check that it works, run `kubectl version`. If it lists a "Server Version", you're connected.
+To check that it works, run `kubectl version`. If it lists a "Server Version", you're connected.
 
 ## Using the deploy template (recommended)
 
@@ -62,7 +60,7 @@ The easiest way to deploy Metrino is with our [deploy template](https://github.c
    git commit -m "Set up Metrino" && git push
    ```
 
-6. **Deploy.** Go to your repo's **Actions** tab, choose **Deploy**, and click **Run workflow**. Deploys only happen when you run it, so you can merge changes and deploy them when you're ready. It can take a few minutes for everything to start, and you can check on it with `kubectl get pods -n <namespace>`. Once it's running, point your web addresses at the address from `kubectl get ingress -n <namespace>` (see [Install the chart](#install-the-chart) for what the ingress needs), and move on to [setting up Metabase](./metabase-setup.md).
+6. **Deploy.** Go to your repo's **Actions** tab, choose **Deploy**, and click **Run workflow**. Deploys only happen when you run it, so you can merge changes and deploy them when you're ready. It can take a few minutes for everything to start, and you can check on it with `kubectl get pods -n <namespace>` (or one of the other tools in [Looking inside your cluster](./cluster-tools.md#looking-inside-your-cluster)). Once it's running, point your web addresses at the address from `kubectl get ingress -n <namespace>` (see [Install the chart](#install-the-chart) for what the ingress needs), and move on to [setting up Metabase](./metabase-setup.md).
 
 Your repo also has an `AGENTS.md` file, which lets an AI coding agent like [Claude Code](https://claude.com/claude-code) help you with the setup, and with changes later on, like adding a data source or giving a group access to a table.
 
@@ -172,7 +170,7 @@ Then install the chart:
 helm install <app-name> oci://ghcr.io/metrino/metrino/charts/metrino -n <namespace> -f values.yaml
 ```
 
-It can take a few minutes for everything to start. You can check on it with `kubectl get pods -n <namespace>`, where every pod should eventually say `Running`. You can then find the host/URL you can access your deployment at:
+It can take a few minutes for everything to start. You can check on it with `kubectl get pods -n <namespace>`, where every pod should eventually say `Running`. [Looking inside your cluster](./cluster-tools.md#looking-inside-your-cluster) has other tools you can use to check on it too. You can then find the host/URL you can access your deployment at:
 
 ```
 kubectl get ingress -n <namespace>
@@ -192,7 +190,7 @@ helm upgrade <app-name> oci://ghcr.io/metrino/metrino/charts/metrino -n <namespa
 
 ### Renewing Trino's certificate
 
-The certificate lasts 825 days. If you used the deploy template, you can renew it by running `just renew-tls` from your repo, which does all of the steps below for you. Otherwise, to renew it, delete the `trino-tls` Secret, create it again the same way as in [Create Trino's Secrets](#create-trino-s-secrets), and then restart Trino, Metabase and Prometheus (if you turned it on). If your app is named `trino`, the first one is just `trino-coordinator`:
+The certificate lasts 825 days. If you used the deploy template, you can renew it by running `just renew-tls` from your repo, which does all of the steps below for you. Otherwise, to renew it, delete the `trino-tls` Secret, create it again the same way as in [Create Trino's Secrets](#create-trino-s-secrets), and then restart Trino, Metabase and Prometheus (if you turned it on).:
 
 ```
 kubectl delete secret trino-tls -n <namespace>
