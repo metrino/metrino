@@ -3,23 +3,19 @@
 layout: home
 
 hero:
-  name: "Secure and AI Enabled Federated Data Dashboarding"
-  text: "A VitePress Site"
-  tagline: My great project tagline
+  name: "Metrino"
+  text: "Secure and AI Enabled Federated Data Dashboarding"
+  tagline: Metabase + Trino = Metrino
   actions:
     - theme: brand
-      text: Markdown Examples
-      link: /markdown-examples
-    - theme: alt
-      text: API Examples
-      link: /api-examples
+      text: Introduction
+      link: /introduction
 
 features:
-  - title: Feature A
-    details: Lorem ipsum dolor sit amet, consectetur adipiscing elit
-  - title: Feature B
-    details: Lorem ipsum dolor sit amet, consectetur adipiscing elit
-  - title: Feature C
-    details: Lorem ipsum dolor sit amet, consectetur adipiscing elit
+  - title: Data Federation
+    details: Access all your data in one place!
+  - title: Dashboards and Analytics
+    details: Visualize all your data in one place!
+  - title: Security
+    details: Flexible security controls using Open Policy Agent
 ---
-

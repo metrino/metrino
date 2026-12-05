@@ -101,3 +101,6 @@ trino-cert dir days +names:
 		-addext "subjectAltName=${SAN%,}" -keyout trino.key -out trino.crt
 	cat trino.key trino.crt > trino.pem
 	rm trino.key
+
+dev-docs:
+	npm run docs:dev
