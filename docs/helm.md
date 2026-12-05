@@ -9,7 +9,7 @@ The following settings configure how Metabase is deployed. User administration, 
  * `reverseProxyPort`: The port the reverse proxy that sits between Metabase and Trino listens on. Integer, default: `9090`
  * `apiKeySecret.name`: This value should be changed from its default. String, default: `metabase-api-key`
    
-    The reverse proxy (a sidecar in the Metabase pod) uses a Metabase API key to look up which user ran each query, and the Metabase sync (a sidecar in the Trino coordinator pod) uses it to read users and groups. The web frontend's pod (when `web.enabled` is true) runs its own Metabase sync with it too. Each reads the key from the `metabase-api-key` Secret, and none of these pods starts until that Secret exists. Create it by hand before the first deploy:
+    The reverse proxy (a sidecar in the Metabase pod) uses a Metabase API key to look up which user ran each query, and the Metabase sync (a sidecar in the Trino coordinator pod) uses it to read users and groups. The web panel's pod (when `web.enabled` is true) runs its own Metabase sync with it too. Each reads the key from the `metabase-api-key` Secret, and none of these pods starts until that Secret exists. Create it by hand before the first deploy:
 
     ```
     kubectl create secret generic metabase-api-key -n metrino \
@@ -43,7 +43,7 @@ The web site that serves documentation for all users, as well as admin pages and
  * `enabled`: Whether the site is served. Boolean, default: `false`
  * `host`: The hostname the site is served on. This must be set when `enabled` is `true`. String, default: `""` 
  * `ingressAnnotations`: Any additional annotations the ingress controller needs. Object, default `{}`
- * `metabaseLinkURL`: The base URL used to link to Metabase pages from the web site. It should be of the form `https://<ingress.host>`. String, default: `""`
+ * `metabaseLinkUrl`: The base URL used to link to Metabase pages from the web site. It should be of the form `https://<ingress.host>`. String, default: `""`
  * `image.registry`: String, default `ghcr.io`
     
     The image values control where the container the web server uses is found.
@@ -75,7 +75,7 @@ For additional documentation on Trino helm chart values, read [their official he
    
     The identityImage values control where the metabase-sync container, which is used to sync user groups between Metabase and Trino, is found.
  * `identityImage.repository`: String, default: `metrino/metrino-identity`
- * `identityImage.tags`: String, default: `""`
+ * `identityImage.tag`: String, default: `""`
  * `additionalConfigProperties`: Any Trino [config property](https://trino.io/docs/current/admin/properties.html) can be set here. List, default: `[http-server.process-forwarded=true, internal-communication.shared-secret=${ENV:INTERNAL_SHARED_SECRET}]`
 
     Password authentication requires a secret that Trino's nodes share, read here from the `INTERNAL_SHARED_SECRET` environment variable (see `envFrom`).
@@ -181,7 +181,7 @@ These sample connectors can be used for testing. Currently, a jbdc connecto and 
  * `image.registry`: String, default `ghcr.io`
     
     The image values control where the containers for the sample containers are found.
- * `image.jbdcRepository`: String, default `metrino/metrino-example-jdbc`
+ * `image.jdbcRepository`: String, default `metrino/metrino-example-jdbc`
  * `image.httpRepository`: String, default `metrino/metrino-example-http`
  * `image.tag`: If left empty, this defaults to the chart's appVersion. String, default `""`
  * `imagePullSecrets`: List, default: `[]`
