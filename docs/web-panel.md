@@ -73,7 +73,7 @@ Then deploy your change. With the deploy template, commit and push your `values.
 
 ### Replacing the Secret
 
-If you mistyped the client secret, or made a new one in Google Cloud, delete the Secret, create it again the same way, and restart the web panel so it reads the new one:
+If you mistyped the client secret, or made a new one in Google Cloud, delete the Secret, create it again the same way, and restart the web panel so it reads the new one. You can do the restart from your cloud provider's console or another tool from [Looking inside your cluster](./cluster-tools.md#looking-inside-your-cluster), or with `kubectl`:
 
 ```bash
 kubectl delete secret web-oauth2-proxy -n <namespace>
