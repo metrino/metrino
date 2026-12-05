@@ -14,7 +14,7 @@ themselves.
 **Tech Stack:** Go 1.25 (built with `golang:1.27.3`, standard library only), OPA 1.21.2,
 oauth2-proxy v7.15.5, Helm 3 (Trino chart 1.45.0), Docker Compose, Postman CLI, GitHub Actions.
 
-**Spec:** `docs/superpowers/specs/2026-10-31-web-frontend-design.md`
+**Spec:** `.agents/specs/2026-10-31-web-frontend-design.md`
 
 ## Global Constraints
 

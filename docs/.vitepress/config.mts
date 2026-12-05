@@ -2,36 +2,62 @@ import { defineConfig } from 'vitepress'
 
 // https://vitepress.dev/reference/site-config
 export default defineConfig({
-  title: "Secure and AI Enabled Federated Data Dashboarding",
-  base: "/metrino/",
-  description: "A VitePress Site",
-  themeConfig: {
-    // https://vitepress.dev/reference/default-theme-config
-    nav: [
-      { text: 'Home', link: '/' },
-      { text: 'Examples', link: '/markdown-examples' }
-    ],
+	title: "Metrino",
+	base: "/metrino/",
+	description: "A VitePress Site",
+	// Links to local dev servers (e.g. http://localhost:8080) can't be checked at build time.
+	ignoreDeadLinks: 'localhostLinks',
+	themeConfig: {
+		// https://vitepress.dev/reference/default-theme-config
+		// Built-in search: the index is made at build time and searched in the browser, so it needs no service.
+		// https://vitepress.dev/reference/default-theme-search#local-search
+		search: {
+			provider: 'local'
+		},
 
-    sidebar: [
-      {
-        text: 'Examples',
-        items: [
-          { text: 'Markdown Examples', link: '/markdown-examples' },
-          { text: 'Runtime API Examples', link: '/api-examples' },
-          { text: 'Identity and Access', link: '/identity-and-access' },
-          { text: 'Deployment', link: '/deployment' }
-        ]
-      },
-      {
-        text: 'Trino',
-        items: [
-          { text: 'Overview', link: '/trino/overview' }
-        ]
-      }
-    ],
+		nav: [
+			{ text: 'Home', link: '/' },
+			{ text: 'Examples', link: '/markdown-examples' }
+		],
 
-    socialLinks: [
-      { icon: 'github', link: 'https://github.com/kemley76/vt-cs-capstone' }
-    ]
-  }
+		sidebar: [
+			{
+				text: 'Introduction',
+				items: [
+					{ text: 'What is Metrino?', link: '/introduction' },
+					{ text: 'Getting Started', link: '/getting-started' },
+				]
+			},
+			{
+				text: 'Deployment',
+				items: [
+					{ text: 'Overview', link: '/deployment' },
+					{ text: 'Setting up Metabase', link: '/metabase-setup' },
+					{ text: 'Web Panel', link: '/web-panel' },
+					{ text: 'Working with Your Cluster', link: '/cluster-tools' },
+					{ text: 'Helm Chart Options', link: '/helm' }
+				]
+			},
+			{
+				text: 'Security',
+				items: [
+					{ text: 'Overview', link: '/security' },
+					{ text: 'Open Policy Agent', link: '/opa' },
+				]
+			},
+			{
+				text: 'Examples',
+				items: [
+					{ text: 'Markdown Examples', link: '/markdown-examples' },
+					{ text: 'Runtime API Examples', link: '/api-examples' }
+				]
+			},
+			{
+				text: 'Trino',
+				items: [
+					{ text: 'Overview', link: '/trino/overview' }
+				]
+			}
+		],
+	}
 })
