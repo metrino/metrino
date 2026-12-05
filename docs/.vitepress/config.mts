@@ -7,6 +7,12 @@ export default defineConfig({
   description: "A VitePress Site",
   themeConfig: {
     // https://vitepress.dev/reference/default-theme-config
+    // Built-in search: the index is made at build time and searched in the browser, so it needs no service.
+    // https://vitepress.dev/reference/default-theme-search#local-search
+    search: {
+      provider: 'local'
+    },
+
     nav: [
       { text: 'Home', link: '/' },
       { text: 'Examples', link: '/markdown-examples' }
