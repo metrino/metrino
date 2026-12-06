@@ -10,5 +10,5 @@ docker compose up -d --build
 
 To open the Postgres CLI for direct SQL querying:
 ```bash
-docker exec -it my_postgres_db psql -h localhost -U postgres sampledb 
+docker exec -it example_postgresdb psql -h localhost -U sample -d example_jdbc 
 ```
