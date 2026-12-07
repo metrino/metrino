@@ -78,20 +78,26 @@ For additional documentation on Trino helm chart values, read [their official he
     The identityImage values control where the metabase-sync container, which is used to sync user groups between Metabase and Trino, is found.
  * `identityImage.repository`: String, default: `metrino/metrino-identity`
  * `identityImage.tag`: String, default: `""`
- * `additionalConfigProperties`: Any Trino [config property](https://trino.io/docs/current/admin/properties.html) can be set here. List, default: `[http-server.process-forwarded=true, internal-communication.shared-secret=${ENV:INTERNAL_SHARED_SECRET}]`
+ * `directAccess.enabled`: Whether people can sign in to Trino directly with Google, in Trino's web UI, the Trino CLI or other SQL tools, at Trino's own web address. When enabled, the chart adds an ingress for Trino, a NetworkPolicy that lets anything reach Trino's HTTPS port (8443), and Google sign-in alongside passwords. Trino won't start until the `trino-oauth2-secret` Secret exists, and `server.workers` must be `0`. See [Direct Access to Trino](./direct-access.md). Boolean, default: `false`
+ * `directAccess.host`: The hostname Trino is served on. This must be set when `directAccess.enabled` is `true`. String, default: `""`
+ * `directAccess.ingressAnnotations`: Any additional annotations the ingress controller needs. These must make it connect to Trino over HTTPS, without checking Trino's self-signed certificate. For ingress-nginx, that's `nginx.ingress.kubernetes.io/backend-protocol: HTTPS`. Object, default `{}`
+ * `additionalConfigProperties`: Any Trino [config property](https://trino.io/docs/current/admin/properties.html) can be set here. The Trino chart runs each entry through Helm's `tpl` and leaves out the ones that come out empty. List, default: `[http-server.process-forwarded=true, internal-communication.shared-secret=${ENV:INTERNAL_SHARED_SECRET}]`, plus the Google sign-in settings, which only appear when `directAccess.enabled` is `true`.
 
-    Password authentication requires a secret that Trino's nodes share, read here from the `INTERNAL_SHARED_SECRET` environment variable (see `envFrom`).
- * `envFrom`: Environment variables for Trino's pods. By default, `INTERNAL_SHARED_SECRET` from the `trino-internal-secret` Secret, which must be created before the first deploy (see the README). List, default:
+    Password authentication requires a secret that Trino's nodes share, read here from the `INTERNAL_SHARED_SECRET` environment variable (see `envFrom`). As this value is a list, a values file that sets `additionalConfigProperties` must copy the direct access entries from metrino/values.yaml.
+ * `envFrom`: Environment variables for Trino's pods. By default, `INTERNAL_SHARED_SECRET` from the `trino-internal-secret` Secret, which must be created before the first deploy (see the README), and `CLIENT_ID` and `CLIENT_SECRET` from the `trino-oauth2-secret` Secret, which is only needed when `directAccess.enabled` is `true`. List, default:
     ```
     - secretRef:
         name: trino-internal-secret
+    - secretRef:
+        name: trino-oauth2-secret
+        optional: true
     ```
- * `server.config.authenticationType`: How clients sign in to Trino. Every client must send a password. String, default: `PASSWORD`
+ * `server.config.authenticationType`: How clients sign in to Trino. Every client must send a password. When `directAccess.enabled` is `true`, an entry in `additionalConfigProperties` changes this to `PASSWORD,OAUTH2`, so people can sign in with Google too. String, default: `PASSWORD`
  * `server.config.https.enabled`: Serves HTTPS on the coordinator, which Trino requires for passwords. Plain HTTP stays on for Trino's own pods. Boolean, default: `true`
  * `server.config.https.port`: Integer, default: `8443`
  * `server.config.https.keystore.path`: Trino's key and certificate, from `coordinator.secretMounts`. String, default: `/etc/trino/tls/trino.pem`
  * `auth.passwordAuthSecret`: The Secret with Trino's password file (key `password.db`, bcrypt hashes), which Trino mounts, and the plain passwords of its two accounts: `metabase` (key `metabase`, used by the Metabase pod's reverse proxy) and `prometheus` (key `prometheus`, used by Prometheus). It must be created before the first deploy (see the README). String, default: `trino-password`
- * `networkPolicy.enabled`: If enabled, only connections that match the [NetworkPolicy](https://kubernetes.io/docs/concepts/services-networking/network-policies/) in `networkPolicy.ingress will be allowed to connect to Trino. The default policy allows only Trino pods, Metabase, and Prometheus to connect, and Metabase and Prometheus only over HTTPS (8443), since they send passwords. Boolean, default: `true`
+ * `networkPolicy.enabled`: If enabled, only connections that match the [NetworkPolicy](https://kubernetes.io/docs/concepts/services-networking/network-policies/) in `networkPolicy.ingress will be allowed to connect to Trino. The default policy allows only Trino pods, Metabase, and Prometheus to connect, and Metabase and Prometheus only over HTTPS (8443), since they send passwords. When `directAccess.enabled` is `true`, the chart adds its own NetworkPolicy that lets anything reach 8443. Boolean, default: `true`
  * `networkPolicy.ingress`: The network policy that is enforced on incoming traffic. List, default:
 
     ```yaml
@@ -128,7 +134,7 @@ For additional documentation on Trino helm chart values, read [their official he
  * `initContainer.coordinator`: A list of [InitContainers](https://kubernetes.io/docs/concepts/workloads/pods/init-containers/) for Trino. By default, it runs metabase-sync, which creates Trino's group file from Metabase's data. As this value is a list, a values file that sets `initContainers.coordinator` must copy the metabase-sync list item from metrino/values.yanl.   
  * `server.workers`:  Integer, default: `0`
 
-   The number of workers run alongside the coordinator. The current default is for a low-volume enviroment, and likely should be increased if significant traffic is expected. Additionally, `coordinator.config.nodeScheduler.includeCoordinator` should be set to false if there is a large number of workers.
+   The number of workers run alongside the coordinator. The current default is for a low-volume enviroment, and likely should be increased if significant traffic is expected. Additionally, `coordinator.config.nodeScheduler.includeCoordinator` should be set to false if there is a large number of workers. This must stay `0` while `directAccess.enabled` is `true`, since workers can't take the Google sign-in settings.
  * `coordinator.config.nodeScheduler.includeCoordinator`: Boolean, default: `true`
  * `coordinator.secretMounts`: Secrets mounted on the coordinator. By default, the `trino-tls` Secret at `/etc/trino/tls`: a self-signed certificate for HTTPS, as `trino.pem` (key and certificate, which Trino serves) and `trino.crt` (the certificate alone, which the reverse proxy and Prometheus trust). It must be created before the first deploy (see the README). List, default:
     ```

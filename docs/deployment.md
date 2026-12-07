@@ -162,7 +162,7 @@ ingress:
   host: <metabase-host>
 ```
 
-For the ingress to work, your cluster needs an [ingress controller](https://kubernetes.io/docs/concepts/services-networking/ingress-controllers/), and the web address needs to point at it. If you're not sure about either, ask whoever manages your cluster. The rest of the chart's settings, like the [access rules](./helm.md#accesspolicy) and the [web panel](./web-panel.md), are listed in the [Helm Chart Options](./helm.md).
+For the ingress to work, your cluster needs an [ingress controller](https://kubernetes.io/docs/concepts/services-networking/ingress-controllers/), and the web address needs to point at it. If you're not sure about either, ask whoever manages your cluster. The rest of the chart's settings, like the [access rules](./helm.md#accesspolicy), the [web panel](./web-panel.md) and [direct access to Trino](./direct-access.md), are listed in the [Helm Chart Options](./helm.md).
 
 You'll also need a rules file, which says which Metabase groups can read which data. Without one, only Metabase's Administrators can read anything. [Open Policy Agent](./opa.md) explains how to write one; save it as `rules.rego`.
 
