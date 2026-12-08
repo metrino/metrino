@@ -160,8 +160,12 @@ spec:
             value: {{ . | quote }}
           {{- end }}
           # Administrators see Prometheus at /prometheus/, which the web server passes on with the path unchanged.
+          # Only with Prometheus: the Prometheus chart's name helper doesn't exist when it's off, and the web
+          # server leaves out /prometheus/ and its link when PROMETHEUS_URL is unset.
+          {{- if .Values.prometheus.enabled }}
           - name: PROMETHEUS_URL
             value: {{ include "metrino.prometheus.url" . | quote }}
+          {{- end }}
         livenessProbe:
           exec:
             command: ["wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8000/healthz"]
