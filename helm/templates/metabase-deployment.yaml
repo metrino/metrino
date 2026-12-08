@@ -56,11 +56,9 @@ spec:
             value: {{ include "metrino.trino.url" . }}
           - name: METABASE_URL
             value: http://localhost:3000
-          - name: METABASE_API_KEY
-            valueFrom:
-              secretKeyRef:
-                name: {{ .Values.metabase.apiKeySecret.name }}
-                key: {{ .Values.metabase.apiKeySecret.key }}
+          # Read on every lookup, so a key created or rotated after the pod starts is used without a restart.
+          - name: METABASE_KEY_FILE
+            value: /etc/metabase-api-key/{{ .Values.metabase.apiKeySecret.key }}
           - name: TRINO_PASSWORD
             valueFrom:
               secretKeyRef:
@@ -72,7 +70,17 @@ spec:
           - name: trino-tls
             mountPath: /etc/trino-tls
             readOnly: true
+          - name: metabase-api-key
+            mountPath: /etc/metabase-api-key
+            readOnly: true
       volumes:
+        # Optional, so the pod starts before the Secret exists: the API key can only be made once Metabase is up.
+        # Until then the proxy refuses each query it can't look up. Mounted as a directory (not subPath), so the
+        # kubelet updates the file when the Secret is created or changed.
+        - name: metabase-api-key
+          secret:
+            secretName: {{ .Values.metabase.apiKeySecret.name }}
+            optional: true
         # Trino's self-signed certificate (`just create-tls-secret`), the only one the proxy trusts. Only the
         # certificate: the Secret's trino.pem has Trino's private key.
         - name: trino-tls
