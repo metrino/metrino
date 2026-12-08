@@ -1,0 +1,6 @@
+# The web panel without Prometheus: the web panel's templates mustn't need the Prometheus chart, which isn't
+# loaded when prometheus.enabled is false.
+web:
+  enabled: true
+  host: web.example.org
+  metabaseLinkUrl: https://metabase.example.org

@@ -28,6 +28,30 @@ jobs:
                 'unformatted=$(gofmt -l .); [ -z "$unformatted" ] || { echo "Not gofmt-formatted:"; echo "$unformatted"; exit 1; }; go test ./...'
             done
 
+  # Renders the chart with its defaults, example-values.yaml and each helm/ci/*-values.yaml (helm/ci/render.sh), so a
+  # template that only works with some parts turned on fails here instead of in someone's deploy.
+  helm-render:
+    runs-on: ubuntu-latest
+    steps:
+        - uses: actions/checkout@v4
+
+        # The same Helm as the publish workflow.
+        - name: Set up Helm
+          uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+          with:
+              version: v4.3.2
+
+        - name: Build helm dependencies
+          run: |
+            helm repo add bitnami https://charts.bitnami.com/bitnami
+            helm repo add trino https://trinodb.github.io/charts
+            helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+
+            helm dependency build ./helm
+
+        - name: Render the chart
+          run: helm/ci/render.sh
+
   build:
     runs-on: ubuntu-latest
     steps:

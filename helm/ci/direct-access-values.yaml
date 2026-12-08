@@ -1,0 +1,5 @@
+# Direct access to Trino on its own, with nothing else turned on.
+trino:
+  directAccess:
+    enabled: true
+    host: trino.example.org

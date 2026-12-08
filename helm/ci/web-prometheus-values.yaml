@@ -1,0 +1,6 @@
+# The web panel with Prometheus, which it serves to Administrators at /prometheus/.
+web:
+  enabled: true
+  host: web.example.org
+prometheus:
+  enabled: true
