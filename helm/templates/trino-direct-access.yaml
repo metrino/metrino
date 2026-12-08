@@ -1,0 +1,64 @@
+{{- /*
+Direct access to Trino (trino.directAccess in values.yaml): people sign in to Trino's web UI or the Trino CLI with
+Google. Here rather than in the Trino chart's own ingress and networkPolicy values, which can't be switched on
+from trino.directAccess.enabled: the chart doesn't run them through tpl.
+*/}}
+{{- with .Values.trino.directAccess }}
+{{- if .enabled }}
+{{- $host := required "trino.directAccess.host is required when trino.directAccess.enabled is true" .host }}
+{{- if gt (int $.Values.trino.server.workers) 0 }}
+{{- fail "trino.directAccess.enabled needs trino.server.workers to be 0: the Trino chart gives workers the coordinator's additionalConfigProperties, and workers can't take the OAuth2 settings" }}
+{{- end }}
+{{- $trino := dict "Values" $.Values.trino "Release" $.Release "Chart" (dict "Name" "trino") }}
+# Trino's HTTPS port. The ingress controller ends TLS and connects to Trino over HTTPS (see
+# trino.directAccess.ingressAnnotations). Trino builds the Google redirect address from the X-Forwarded-Host and
+# X-Forwarded-Proto headers the controller sends (http-server.process-forwarded).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: trino
+  labels:
+    {{- include "metrino.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: trino-direct-access
+  {{- with .ingressAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  rules:
+  - host: {{ $host | quote }}
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: {{ include "trino.fullname" $trino }}
+            port:
+              number: {{ $.Values.trino.server.config.https.port }}
+---
+# Lets anything reach the coordinator's HTTPS port, which the Trino chart's NetworkPolicy only opens to Metabase and
+# Prometheus. NetworkPolicies add up, so this widens that one. Which pods the ingress controller runs as differs
+# between clusters, so this doesn't try to name them. Trino checks a password or a Google sign-in on every
+# request, and only the metabase account may impersonate (the access rules in values.yaml), so a client can't
+# claim to be someone else by sending X-Trino-User. Plain HTTP (8080), Trino's own traffic, stays closed.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: trino-direct-access
+  labels:
+    {{- include "metrino.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: trino-direct-access
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "trino.selectorLabels" $trino | nindent 6 }}
+      app.kubernetes.io/component: coordinator
+  policyTypes:
+    - Ingress
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: {{ $.Values.trino.server.config.https.port }}
+{{- end }}
+{{- end }}

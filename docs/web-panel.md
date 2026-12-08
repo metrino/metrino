@@ -62,7 +62,7 @@ Otherwise, you can run these commands, pasting the client secret after the first
 
 ```bash
 read -rs CLIENT_SECRET
-(umask 077; openssl rand -base64 32 | tr -- '+/' '-_' > cookie-secret)
+(umask 077; openssl rand -base64 32 | tr -d '\n' | tr -- '+/' '-_' > cookie-secret)
 printf '%s' "$CLIENT_SECRET" | kubectl create secret generic web-oauth2-proxy -n <namespace> \
   --from-literal=client-id=<client-id> --from-file=client-secret=/dev/stdin \
   --from-file=cookie-secret=cookie-secret

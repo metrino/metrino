@@ -34,6 +34,7 @@ export default defineConfig({
 					{ text: 'Overview', link: '/deployment' },
 					{ text: 'Setting up Metabase', link: '/metabase-setup' },
 					{ text: 'Web Panel', link: '/web-panel' },
+					{ text: 'Direct Access to Trino', link: '/direct-access' },
 					{ text: 'Working with Your Cluster', link: '/cluster-tools' },
 					{ text: 'Helm Chart Options', link: '/helm' }
 				]

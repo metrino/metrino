@@ -3,7 +3,7 @@
 Metrino (Metabase + Trino) puts Metabase dashboards on top of Trino, with per-user access rules enforced in Trino by OPA.
 
 ## Deployment
-Trino has no ingress. Only the Metabase pod can reach it, inside the cluster, because Trino believes whatever user name a client sends.
+Trino has no ingress unless `trino.directAccess.enabled` is on (see Direct access to Trino below). Otherwise only the Metabase pod can reach it, inside the cluster, because Trino believes whatever user name a client sends.
 
 The chart's settings, and how to add catalogs and plugins or write a values file for your cluster, are in [.agents/specs/2026-10-29-deployment-design.md](.agents/specs/2026-10-29-deployment-design.md).
 
@@ -141,3 +141,19 @@ It must answer 403. A 200 means the forged header got through; scale the web Dep
 ```
 kubectl scale deployment/web --replicas=0 -n metrino
 ```
+
+### Direct access to Trino
+Off by default. With `trino.directAccess.enabled`, people sign in to Trino's web UI, the Trino CLI (`--external-authentication`) or JDBC tools (`externalAuthentication=true`) with Google, at `trino.directAccess.host`. Trino's user is the Google email (`principal-field=email`), so the group file and the access rules apply as they do through Metabase. Any Google account can sign in, but one without a Metabase group reads no tables. Password sign-in stays on for Metabase and Prometheus, and is reachable through the ingress too. Only `metabase` may impersonate, so an `X-Trino-User` header from anyone else is refused. The page for people setting it up is `docs/direct-access.md`.
+
+The chart then adds an Ingress to Trino's 8443 and a NetworkPolicy that opens 8443 to any source (`helm/templates/trino-direct-access.yaml`), and the OAuth2 settings, which are tpl'd entries in `trino.additionalConfigProperties` (the Trino chart doesn't tpl `server.config.authenticationType`, so an entry overrides it: Trino keeps a repeated property's last value). Workers get the same `additionalConfigProperties` and can't take these settings, so the chart fails to render with `trino.server.workers` above 0. The ingress controller must end TLS and connect to Trino over HTTPS without checking its self-signed certificate (for ingress-nginx, `nginx.ingress.kubernetes.io/backend-protocol: HTTPS` in `trino.directAccess.ingressAnnotations`).
+
+Before the first deploy with it on:
+
+1. Create a Google OAuth client (or reuse the web panel's) with the redirect URIs `https://<trino-host>/oauth2/callback` and `https://<trino-host>/ui/logout/logout.html`.
+2. Create the Secret with the client's ID and secret. Trino doesn't start without it (`Environment variable is not set: CLIENT_ID`), and reads it only at startup, so restart the coordinator after replacing it:
+
+```
+just create-trino-oauth-secret metrino <client-id>    # trino-oauth2-secret; asks for the client secret
+```
+
+To check it worked, open `https://<trino-host>/ui/` and sign in, or run `trino --server https://<trino-host> --external-authentication` and `SELECT current_user;`, which should print your Google email.

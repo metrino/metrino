@@ -37,6 +37,34 @@ helm-template image_tag:
 		--set trino.identityImage.tag="{{image_tag}}" \
 		-f example-values.yaml
 
+# Asks for the client secret and passes it to kubectl on stdin, so it stays out of your shell history and kubectl's
+# command line. client_id is the Google OAuth client's ID, which isn't a secret. Only needed with
+# trino.directAccess.enabled, and Trino doesn't start without it then. Trino reads it at startup, so restart Trino
+# after changing it.
+# Creates the trino-oauth2-secret Secret: the Google OAuth client for signing in to Trino directly.
+create-trino-oauth-secret namespace client_id:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	read -rsp "Google OAuth client secret: " CLIENT_SECRET; echo
+	printf '%s' "$CLIENT_SECRET" | kubectl create secret generic trino-oauth2-secret -n "{{namespace}}" \
+		--from-literal=CLIENT_ID="{{client_id}}" \
+		--from-file=CLIENT_SECRET=/dev/stdin
+
+# Asks for the client secret, as above, and makes a new cookie secret. Needed with web.enabled; the web pod
+# doesn't start without it.
+# Creates the web-oauth2-proxy Secret: the web panel's Google OAuth client, for oauth2-proxy.
+create-web-oauth-secret namespace client_id:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	read -rsp "Google OAuth client secret: " CLIENT_SECRET; echo
+	TEMP_DIR=$(mktemp -d)
+	trap 'rm -rf "$TEMP_DIR"' EXIT
+	(umask 077; openssl rand -base64 32 | tr -d '\n' | tr -- '+/' '-_' > "$TEMP_DIR/cookie-secret")
+	printf '%s' "$CLIENT_SECRET" | kubectl create secret generic web-oauth2-proxy -n "{{namespace}}" \
+		--from-literal=client-id="{{client_id}}" \
+		--from-file=client-secret=/dev/stdin \
+		--from-file=cookie-secret="$TEMP_DIR/cookie-secret"
+
 create-login-secrets namespace:
 	#!/usr/bin/env bash
 	set -euo pipefail
