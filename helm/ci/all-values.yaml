@@ -1,0 +1,23 @@
+# Every optional part turned on at once.
+ingress:
+  enabled: true
+  host: metabase.example.org
+  annotations:
+    example.org/annotation: "true"
+web:
+  enabled: true
+  host: web.example.org
+  metabaseLinkUrl: https://metabase.example.org
+  emailDomains: ["example.org"]
+  ingressAnnotations:
+    example.org/annotation: "true"
+prometheus:
+  enabled: true
+sampleConnectors:
+  enabled: true
+trino:
+  directAccess:
+    enabled: true
+    host: trino.example.org
+    ingressAnnotations:
+      nginx.ingress.kubernetes.io/backend-protocol: HTTPS

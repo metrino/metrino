@@ -37,6 +37,11 @@ helm-template image_tag:
 		--set trino.identityImage.tag="{{image_tag}}" \
 		-f example-values.yaml
 
+# Renders the chart with its defaults, example-values.yaml and each helm/ci/*-values.yaml, as CI does, and fails if
+# any doesn't render (helm/ci/render.sh). Needs helm, and the chart's dependencies from `helm dependency build ./helm`.
+test-helm:
+	helm/ci/render.sh
+
 # Asks for the client secret and passes it to kubectl on stdin, so it stays out of your shell history and kubectl's
 # command line. client_id is the Google OAuth client's ID, which isn't a secret. Only needed with
 # trino.directAccess.enabled, and Trino doesn't start without it then. Trino reads it at startup, so restart Trino
