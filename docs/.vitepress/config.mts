@@ -9,7 +9,10 @@ export default defineConfig({
     // https://vitepress.dev/reference/default-theme-config
     nav: [
       { text: 'Home', link: '/' },
-      { text: 'Examples', link: '/markdown-examples' }
+      { text: 'Deployment', link: '/deployment' },
+      { text: 'Cloud', link: '/cloud/' },
+      { text: 'AI and LLM', link: '/ai/' },
+      { text: 'Cost', link: '/cost' }
     ],
 
     sidebar: [
@@ -26,6 +29,23 @@ export default defineConfig({
         text: 'Trino',
         items: [
           { text: 'Overview', link: '/trino/overview' }
+        ]
+      },
+      {
+        text: 'Cloud',
+        items: [
+          { text: 'Overview and options', link: '/cloud/' },
+          { text: 'AWS', link: '/cloud/aws' },
+          { text: 'Google Cloud', link: '/cloud/gcp' },
+          { text: 'Azure', link: '/cloud/azure' },
+          { text: 'Cost', link: '/cost' }
+        ]
+      },
+      {
+        text: 'AI and LLM',
+        items: [
+          { text: 'Overview', link: '/ai/' },
+          { text: 'Metabase MCP server', link: '/ai/mcp' }
         ]
       }
     ],
