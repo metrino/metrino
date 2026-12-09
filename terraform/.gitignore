@@ -1,0 +1,9 @@
+# State and variable files hold secrets. Never commit them.
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+.terraform/
+crash.log
+# Keep the dependency lock file: it pins the provider versions.
+!.terraform.lock.hcl

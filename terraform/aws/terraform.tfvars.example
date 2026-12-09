@@ -1,0 +1,20 @@
+# Copy to terraform.tfvars and edit. Never commit terraform.tfvars: it can hold a secret.
+region             = "us-east-1"
+metabase_host      = "metabase.example.org"
+web_host           = "metrino-web.example.org"
+acme_email         = "admin@example.org"
+rules_file         = "../../opa/rules.rego"   # replace with your own rules file
+api_allowed_cidrs  = ["203.0.113.10/32"]      # your office or home address
+
+# Optional. Leave out to create the web site's Secret by hand instead.
+# oauth_client_id     = "....apps.googleusercontent.com"
+# oauth_client_secret = "..."
+
+# Example: add a catalog (its password lives in a Secret you create by hand).
+# extra_values = {
+#   trino = {
+#     catalogs = {
+#       district = "connector.name=postgresql\nconnection-url=jdbc:postgresql://db.example.org:5432/district\nconnection-user=trino_reader\nconnection-password=$${ENV:DISTRICT_DB_PASSWORD}"
+#     }
+#   }
+# }

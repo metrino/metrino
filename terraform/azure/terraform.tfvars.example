@@ -1,0 +1,11 @@
+# Copy to terraform.tfvars and edit. Never commit terraform.tfvars: it can hold a secret.
+subscription_id    = "00000000-0000-0000-0000-000000000000"
+location           = "eastus"
+metabase_host      = "metabase.example.org"
+web_host           = "metrino-web.example.org"
+acme_email         = "admin@example.org"
+rules_file         = "../../opa/rules.rego"   # replace with your own rules file
+api_allowed_cidrs  = ["203.0.113.10/32"]      # your office or home address
+
+# oauth_client_id     = "....apps.googleusercontent.com"
+# oauth_client_secret = "..."
