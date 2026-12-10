@@ -56,7 +56,10 @@ export default defineConfig({
 			{
 				text: 'Trino',
 				items: [
-					{ text: 'Overview', link: '/trino/overview' }
+					{ text: 'Overview', link: '/trino/overview' },
+                    { text: 'Adding Connectors', link: '/trino/add-connector' },
+                    { text: 'Trino CLI', link: '/trino/trino-cli' },
+                    { text: 'Adding Connector Plugins Via Helm', link: '/trino/adding-connectors-plugins-via-helm' }
 				]
 			}
 		],
