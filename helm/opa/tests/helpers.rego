@@ -14,6 +14,12 @@ teacher := {"user": "teacher@example.com", "groups": ["Teachers"]}
 # Metabase's connection user.
 connection_user := {"user": "trino", "groups": []}
 
+# The Trino account the reverse proxy signs in as.
+proxy_user := {"user": "metabase", "groups": []}
+
+# identity asking to run a query as new_user.
+impersonate(identity, new_user) := request(identity, {"operation": "ImpersonateUser", "resource": {"user": {"user": new_user}}})
+
 # Someone in Metabase with no role.
 no_groups := {"user": "nobody@example.com", "groups": []}
 

@@ -7,16 +7,18 @@ The following settings configure how Metabase is deployed. User administration, 
  * `deployName`: The name of the Metabase service. String, default: `metabase-deployment` 
  * `image`: The version of Metabase used. String, default: `metabase/metabase:v0.64.x`
  * `reverseProxyPort`: The port the reverse proxy that sits between Metabase and Trino listens on. Integer, default: `9090`
- * `apiKeySecret.name`: This value should be changed from its default. String, default: `metabase-api-key`
+ * `apiKeySecret.name`: If you change this, also change the `metabase-api-key` volume in `trino.coordinator.additionalVolumes` to match, since the Trino chart's values can't refer to this one. String, default: `metabase-api-key`
    
-    The reverse proxy (a sidecar in the Metabase pod) uses a Metabase API key to look up which user ran each query, and the Metabase sync (a sidecar in the Trino coordinator pod) uses it to read users and groups. The web frontend's pod (when `web.enabled` is true) runs its own Metabase sync with it too. Each reads the key from the `metabase-api-key` Secret, and none of these pods starts until that Secret exists. Create it by hand before the first deploy:
+    The reverse proxy (a sidecar in the Metabase pod) uses a Metabase API key to look up which user ran each query, and the Metabase sync (a sidecar in the Trino coordinator pod) uses it to read users and groups. The web panel's pod (when `web.enabled` is true) runs its own Metabase sync with it too. Each reads the key from a file mounted from the `metabase-api-key` Secret. The Secret is optional, so the pods start without it, but until it exists queries through the proxy fail and nobody is in any group.
+
+    Once Metabase is up, create the key in Metabase under Admin > Settings > Authentication > API keys, in the Administrators group, then create the Secret:
 
     ```
     kubectl create secret generic metabase-api-key -n metrino \
       --from-literal=api-key=<metabase-api-key>
     ```
-    
-    Create the key in Metabase under Admin > Settings > Authentication > API keys, in the Administrators group. On a fresh install Metabase isn't running yet, so create the Secret with a placeholder value first. Until the real key is in place, queries through the proxy fail. Once Metabase is up, create the key, replace the placeholder (also how to rotate the key), and restart Metabase, the Trino coordinator and, where the web frontend is on, the web pod so the proxy and the Metabase syncs read it. A Metabase sync that can't read Metabase with its old key keeps the last group file, so a pod that isn't restarted serves stale groups:
+
+    The pods pick up the key within about a minute, and a rotated one the same way, without a restart. See [Rotating the API key](./metabase-setup.md#rotating-the-api-key).
  * `apiKeySecret.key` String, default: `api-key`
  * `replicas`: The number of Metabase pods that are running. Integer, default: `1`
 
@@ -43,7 +45,7 @@ The web site that serves documentation for all users, as well as admin pages and
  * `enabled`: Whether the site is served. Boolean, default: `false`
  * `host`: The hostname the site is served on. This must be set when `enabled` is `true`. String, default: `""` 
  * `ingressAnnotations`: Any additional annotations the ingress controller needs. Object, default `{}`
- * `metabaseLinkURL`: The base URL used to link to Metabase pages from the web site. It should be of the form `https://<ingress.host>`. String, default: `""`
+ * `metabaseLinkUrl`: The base URL used to link to Metabase pages from the web site. It should be of the form `https://<ingress.host>`. String, default: `""`
  * `image.registry`: String, default `ghcr.io`
     
     The image values control where the container the web server uses is found.
@@ -75,9 +77,27 @@ For additional documentation on Trino helm chart values, read [their official he
    
     The identityImage values control where the metabase-sync container, which is used to sync user groups between Metabase and Trino, is found.
  * `identityImage.repository`: String, default: `metrino/metrino-identity`
- * `identityImage.tags`: String, default: `""`
- * `additionalConfigProperties`: Any Trino [config property](https://trino.io/docs/current/admin/properties.html) can be set here. List, default: `[http-server.process-forwarded=true]` 
- * `networkPolicy.enabled`: If enabled, only connections that match the [NetworkPolicy](https://kubernetes.io/docs/concepts/services-networking/network-policies/) in `networkPolicy.ingress will be allowed to connect to Trino. The default policy allows only Trino pods, Metabase, and Prometheus to connect. Boolean, default: `true`
+ * `identityImage.tag`: String, default: `""`
+ * `directAccess.enabled`: Whether people can sign in to Trino directly with Google, in Trino's web UI, the Trino CLI or other SQL tools, at Trino's own web address. When enabled, the chart adds an ingress for Trino, a NetworkPolicy that lets anything reach Trino's HTTPS port (8443), and Google sign-in alongside passwords. Trino won't start until the `trino-oauth2-secret` Secret exists, and `server.workers` must be `0`. See [Direct Access to Trino](./direct-access.md). Boolean, default: `false`
+ * `directAccess.host`: The hostname Trino is served on. This must be set when `directAccess.enabled` is `true`. String, default: `""`
+ * `directAccess.ingressAnnotations`: Any additional annotations the ingress controller needs. These must make it connect to Trino over HTTPS, without checking Trino's self-signed certificate. For ingress-nginx, that's `nginx.ingress.kubernetes.io/backend-protocol: HTTPS`. Object, default `{}`
+ * `additionalConfigProperties`: Any Trino [config property](https://trino.io/docs/current/admin/properties.html) can be set here. The Trino chart runs each entry through Helm's `tpl` and leaves out the ones that come out empty. List, default: `[http-server.process-forwarded=true, internal-communication.shared-secret=${ENV:INTERNAL_SHARED_SECRET}]`, plus the Google sign-in settings, which only appear when `directAccess.enabled` is `true`.
+
+    Password authentication requires a secret that Trino's nodes share, read here from the `INTERNAL_SHARED_SECRET` environment variable (see `envFrom`). As this value is a list, a values file that sets `additionalConfigProperties` must copy the direct access entries from metrino/values.yaml.
+ * `envFrom`: Environment variables for Trino's pods. By default, `INTERNAL_SHARED_SECRET` from the `trino-internal-secret` Secret, which must be created before the first deploy (see the README), and `CLIENT_ID` and `CLIENT_SECRET` from the `trino-oauth2-secret` Secret, which is only needed when `directAccess.enabled` is `true`. List, default:
+    ```
+    - secretRef:
+        name: trino-internal-secret
+    - secretRef:
+        name: trino-oauth2-secret
+        optional: true
+    ```
+ * `server.config.authenticationType`: How clients sign in to Trino. Every client must send a password. When `directAccess.enabled` is `true`, an entry in `additionalConfigProperties` changes this to `PASSWORD,OAUTH2`, so people can sign in with Google too. String, default: `PASSWORD`
+ * `server.config.https.enabled`: Serves HTTPS on the coordinator, which Trino requires for passwords. Plain HTTP stays on for Trino's own pods. Boolean, default: `true`
+ * `server.config.https.port`: Integer, default: `8443`
+ * `server.config.https.keystore.path`: Trino's key and certificate, from `coordinator.secretMounts`. String, default: `/etc/trino/tls/trino.pem`
+ * `auth.passwordAuthSecret`: The Secret with Trino's password file (key `password.db`, bcrypt hashes), which Trino mounts, and the plain passwords of its two accounts: `metabase` (key `metabase`, used by the Metabase pod's reverse proxy) and `prometheus` (key `prometheus`, used by Prometheus). It must be created before the first deploy (see the README). String, default: `trino-password`
+ * `networkPolicy.enabled`: If enabled, only connections that match the [NetworkPolicy](https://kubernetes.io/docs/concepts/services-networking/network-policies/) in `networkPolicy.ingress will be allowed to connect to Trino. The default policy allows only Trino pods, Metabase, and Prometheus to connect, and Metabase and Prometheus only over HTTPS (8443), since they send passwords. When `directAccess.enabled` is `true`, the chart adds its own NetworkPolicy that lets anything reach 8443. Boolean, default: `true`
  * `networkPolicy.ingress`: The network policy that is enforced on incoming traffic. List, default:
 
     ```yaml
@@ -90,7 +110,7 @@ For additional documentation on Trino helm chart values, read [their official he
               app.kubernetes.io/component: metabase
       ports:
         - protocol: TCP
-          port: 8080
+          port: 8443
     - from:
         - podSelector:
             matchLabels:
@@ -100,7 +120,7 @@ For additional documentation on Trino helm chart values, read [their official he
 
       ports:
         - protocol: TCP
-          port: 8080
+          port: 8443
     ```
 
   * `opa.enabled`: If true, enables the [Open Policy Agent](https://www.openpolicyagent.org/) sidecar used for access control. Boolean, default: `true`
@@ -114,12 +134,22 @@ For additional documentation on Trino helm chart values, read [their official he
  * `initContainer.coordinator`: A list of [InitContainers](https://kubernetes.io/docs/concepts/workloads/pods/init-containers/) for Trino. By default, it runs metabase-sync, which creates Trino's group file from Metabase's data. As this value is a list, a values file that sets `initContainers.coordinator` must copy the metabase-sync list item from metrino/values.yanl.   
  * `server.workers`:  Integer, default: `0`
 
-   The number of workers run alongside the coordinator. The current default is for a low-volume enviroment, and likely should be increased if significant traffic is expected. Additionally, `coordinator.config.nodeScheduler.includeCoordinator` should be set to false if there is a large number of workers.
+   The number of workers run alongside the coordinator. The current default is for a low-volume enviroment, and likely should be increased if significant traffic is expected. Additionally, `coordinator.config.nodeScheduler.includeCoordinator` should be set to false if there is a large number of workers. This must stay `0` while `directAccess.enabled` is `true`, since workers can't take the Google sign-in settings.
  * `coordinator.config.nodeScheduler.includeCoordinator`: Boolean, default: `true`
+ * `coordinator.secretMounts`: Secrets mounted on the coordinator. By default, the `trino-tls` Secret at `/etc/trino/tls`: a self-signed certificate for HTTPS, as `trino.pem` (key and certificate, which Trino serves) and `trino.crt` (the certificate alone, which the reverse proxy and Prometheus trust). It must be created before the first deploy (see the README). List, default:
+    ```
+    - name: trino-tls
+      secretName: trino-tls
+      path: /etc/trino/tls
+    ```
  * `coordinator.additionalVolumes`: Volumes added to the coordinator. List, default:
     ```
     - name: trino-groups
       emptyDir: {}
+    - name: metabase-api-key
+      secret:
+        secretName: metabase-api-key
+        optional: true
     ```
  * `coordinator.additionalVolumeMounts`: Volume mounts added to the coordinator. List, default:
     ```
@@ -129,7 +159,7 @@ For additional documentation on Trino helm chart values, read [their official he
     ```
  * `coordinator.additionalConfigFiles`: Files written to the coordinator's `/etc/trino`, keyed by file name. Object, default:
     * `group-provider.properties`: Trino's groups, read from the group file the Metabase sync writes.
-    * `file-access-control.properties` and `access-rules.json`: [file-based access control](https://trino.io/docs/current/security/file-system-access-control.html), a backstop to OPA. Nothing can be written to any catalog, and only the `prometheus` user reads system information such as `/metrics`.
+    * `file-access-control.properties` and `access-rules.json`: [file-based access control](https://trino.io/docs/current/security/file-system-access-control.html), a backstop to OPA. Nothing can be written to any catalog, only the `prometheus` user reads system information such as `/metrics`, and only `metabase`, the account the reverse proxy signs in as, may run queries as another user (never as `prometheus`).
     * `opa.properties`: Points Trino at the OPA sidecar, including the endpoint for asking about all of a query's column masks in one request, which the Trino chart has no setting for.
 
 ## Accesspolicy
@@ -151,7 +181,9 @@ For additional documentation, see the [Prometheus helm chart's documentaiton](ht
  * `prometheus-node-exporter.enabled`: Whether to collect hardware and OS metrics from the cluster. Boolean, default: `false`
  * `kube-state-metrics.enabled`: Whether to collect metrics on Kubernetes objects. Boolean, default: `false` 
  * `scrapeConfigs`: The default scraping configuration of Prometheus for Kubernetes. By default, most of the scraping types have been disabled in favor of manual setup in `extraScrapeConfigs`. Object.
- * `extraScrapeConfigs`: Additional scraping configuration that is added to Prometheus' config file. The default scrapes Metabase and Trino. String. 
+ * `server.extraSecretMounts`: Mounts the `prometheus` account's password from the `trino-password` Secret, which Prometheus signs in to Trino with. List.
+ * `server.extraVolumes` and `server.extraVolumeMounts`: Mount Trino's certificate, only `trino.crt` from the `trino-tls` Secret, so Prometheus can check it when scraping Trino over HTTPS. List.
+ * `extraScrapeConfigs`: Additional scraping configuration that is added to Prometheus' config file. The default scrapes Metabase, and Trino over HTTPS as the `prometheus` user. String. 
 
 ## SampleConnectors
 
@@ -161,7 +193,7 @@ These sample connectors can be used for testing. Currently, a jbdc connecto and 
  * `image.registry`: String, default `ghcr.io`
     
     The image values control where the containers for the sample containers are found.
- * `image.jbdcRepository`: String, default `metrino/metrino-example-jdbc`
+ * `image.jdbcRepository`: String, default `metrino/metrino-example-jdbc`
  * `image.httpRepository`: String, default `metrino/metrino-example-http`
  * `image.tag`: If left empty, this defaults to the chart's appVersion. String, default `""`
  * `imagePullSecrets`: List, default: `[]`

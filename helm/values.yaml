@@ -1,5 +1,5 @@
 # Defaults that work on any cluster. Put a cluster's own settings (catalogs, hostnames, pull secrets) in a
-# separate values file passed with -f. See docs/deployment.md.
+# separate values file passed with -f. See .agents/specs/2026-10-29-deployment-design.md.
 
 metabase:
   deployName: metabase-deployment
@@ -8,6 +8,7 @@ metabase:
   # point at it (see README.md); the web pod's sync checks that they do.
   reverseProxyPort: 9090
   # An admin API key, for the reverse proxy's user lookups and the Metabase sync. Created by hand, see README.md.
+  # Optional: the pods start without it and read it from a file, so creating or rotating it needs no restart.
   apiKeySecret:
     name: metabase-api-key
     key: api-key
@@ -64,7 +65,7 @@ postgresql:
 
 trino:
   # The Trino chart's default image, official trinodb/trino, unless a values file sets trino.image.
-  # Catalogs go in trino.catalogs (see docs/deployment.md). The Trino chart adds its tpch and tpcds test
+  # Catalogs go in trino.catalogs (see .agents/specs/2026-10-29-deployment-design.md). The Trino chart adds its tpch and tpcds test
   # catalogs unless you set them to null.
   # The image built from trino/identity, with the Metabase pod's reverse proxy sidecar and the coordinator's
   # Metabase sync sidecar. It's under trino, not at the top level, because the Metabase sync is in initContainers
@@ -77,11 +78,59 @@ trino:
     # Trino subchart can't read this chart's appVersion), so leave it empty. Installs from a checkout set it with
     # --set trino.identityImage.tag=<tag>.
     tag: ""
+  # Direct access: people sign in to Trino itself with Google, in Trino's web UI or the Trino CLI
+  # (--external-authentication), instead of only reaching it through Metabase. Off by default. When on, the
+  # chart adds an Ingress for Trino and a NetworkPolicy that lets anything reach Trino's HTTPS port
+  # (trino-direct-access.yaml), and the OAuth2 settings in additionalConfigProperties below.
+  # Each person's Trino user is their Google email, so they get the same groups and access rules as in
+  # Metabase. Any Google account can sign in, but one without a Metabase group sees no tables. Only the metabase
+  # account may impersonate, so signing in doesn't let anyone act as someone else. Password sign-in stays on,
+  # for Metabase and Prometheus, so it becomes reachable through the Ingress too.
+  # Setting it up, for the people deploying Metrino: docs/direct-access.md. Before turning it on:
+  #   - Create a Google OAuth client (a web application) with the redirect URIs
+  #     https://<host>/oauth2/callback and https://<host>/ui/logout/logout.html.
+  #   - Create the trino-oauth2-secret Secret with `just create-trino-oauth-secret`.
+  # Needs trino.server.workers to be 0 (the default): the Trino chart gives workers the same
+  # additionalConfigProperties, and workers can't take these settings.
+  directAccess:
+    enabled: false
+    # The hostname Trino is served on, required when enabled.
+    host: ""
+    # Annotations for Trino's Ingress. The ingress controller must end TLS for the host (Google only sends
+    # people back to https addresses) and connect to Trino over HTTPS, since the Ingress points at Trino's
+    # 8443. Trino's certificate is self-signed, so the controller must not check it. For ingress-nginx, that's
+    # nginx.ingress.kubernetes.io/backend-protocol: HTTPS.
+    ingressAnnotations: {}
+  # The Trino chart runs each entry through tpl and leaves out the ones that render empty, so the direct access
+  # entries only appear when trino.directAccess.enabled is true. A values file that sets this list must repeat
+  # them.
   additionalConfigProperties:
     - http-server.process-forwarded=true
+    - internal-communication.shared-secret=${ENV:INTERNAL_SHARED_SECRET}
+    # Replaces server.config.authenticationType's line, which comes first in config.properties: Trino keeps the
+    # last value of a property set twice. server.config.authenticationType can't be switched on and off from
+    # here, since the Trino chart doesn't run it through tpl.
+    - '{{ if .Values.directAccess.enabled }}http-server.authentication.type=PASSWORD,OAUTH2{{ end }}'
+    - '{{ if .Values.directAccess.enabled }}http-server.authentication.oauth2.issuer=https://accounts.google.com{{ end }}'
+    - '{{ if .Values.directAccess.enabled }}http-server.authentication.oauth2.client-id=${ENV:CLIENT_ID}{{ end }}'
+    - '{{ if .Values.directAccess.enabled }}http-server.authentication.oauth2.client-secret=${ENV:CLIENT_SECRET}{{ end }}'
+    # Google's sub claim is a number. The email is the name the group file and the access rules use.
+    - '{{ if .Values.directAccess.enabled }}http-server.authentication.oauth2.scopes=openid,email{{ end }}'
+    - '{{ if .Values.directAccess.enabled }}http-server.authentication.oauth2.principal-field=email{{ end }}'
+    - '{{ if .Values.directAccess.enabled }}web-ui.authentication.type=oauth2{{ end }}'
+  envFrom:
+    - secretRef:
+        name: trino-internal-secret
+    # CLIENT_ID and CLIENT_SECRET, the Google OAuth client for direct access, from
+    # `just create-trino-oauth-secret`. Optional, so Trino starts without it when direct access is off.
+    - secretRef:
+        name: trino-oauth2-secret
+        optional: true
   # Only Metabase and Trino's own pods may connect to Trino. Trino believes the X-Trino-User header from any
   # client, so this is what stops other pods from claiming to be someone else. The chart's policy already
-  # lets Trino's pods reach each other.
+  # lets Trino's pods reach each other, on HTTP (8080). Metabase and Prometheus get only HTTPS (8443), since they
+  # send passwords. With trino.directAccess.enabled, trino-direct-access.yaml adds a NetworkPolicy that lets
+  # anything reach 8443, where Trino checks every request's password or Google sign-in.
   networkPolicy:
     enabled: true
     ingress:
@@ -94,7 +143,7 @@ trino:
                 app.kubernetes.io/component: metabase
         ports:
           - protocol: TCP
-            port: 8080
+            port: 8443
       - from:
           - podSelector:
               matchLabels:
@@ -104,19 +153,33 @@ trino:
 
         ports:
           - protocol: TCP
-            port: 8080
+            port: 8443
+  auth:
+    passwordAuthSecret: "trino-password"
+
   opa:
     enabled: true
     # The ConfigMap with the policy, which this chart creates unless accessPolicy.create is false.
     policyConfigMap: "trino-opa-policies"
-  # Two system access controls, and Trino allows an operation only if both do: file-based rules (no writes, and
-  # only the prometheus user reads system information such as /metrics, whatever OPA says) and OPA.
+  # Two system access controls, and Trino allows an operation only if both do: file-based rules (no writes, only
+  # the prometheus user reads system information such as /metrics, and only the reverse proxy's metabase account
+  # impersonates, whatever OPA says) and OPA.
   # access-control.config-files is a config.properties setting, so it can't go in accessControl, which the chart
   # writes to access-control.properties (Trino then fails to start: that file must name one access-control.name).
   # Both files are in coordinator.additionalConfigFiles, mounted in /etc/trino. Same as trino/config.properties;
   # keep the two in sync. Coordinator only: the OPA sidecar runs on the coordinator pod, and Trino checks query
   # access there.
   server:
+    config:
+      # PASSWORD,OAUTH2 when trino.directAccess.enabled is true, from additionalConfigProperties.
+      authenticationType: "PASSWORD"
+      # HTTPS on the coordinator, which Trino requires for passwords, with the certificate from the trino-tls
+      # Secret (coordinator.secretMounts). Same as trino/config.properties; keep the two in sync.
+      https:
+        enabled: true
+        port: 8443
+        keystore:
+          path: /etc/trino/tls/trino.pem
     coordinatorExtraConfig: |-
       access-control.config-files=/etc/trino/file-access-control.properties,/etc/trino/opa.properties
     # If the number of workers is signifcantly increased, includeCoordinator
@@ -138,12 +201,10 @@ trino:
           # The Metabase Service (metabase-service.yaml), port 80. The chart's helper works here: it only uses .Release.
           - name: METABASE_URL
             value: '{{ include "metrino.metabase.url" . }}'
-          # The same Secret as metabase.apiKeySecret (this file can't refer to it).
-          - name: METABASE_API_KEY
-            valueFrom:
-              secretKeyRef:
-                name: metabase-api-key
-                key: api-key
+          # Read on every sync from the metabase-api-key volume below. Until the Secret exists, the sync keeps the
+          # empty group file it writes at startup, so Trino starts with no groups.
+          - name: METABASE_KEY_FILE
+            value: /etc/metabase-api-key/api-key
           - name: GROUP_FILE
             value: /groups/group.txt
           - name: SYNC_INTERVAL
@@ -156,6 +217,9 @@ trino:
         volumeMounts:
           - name: trino-groups
             mountPath: /groups
+          - name: metabase-api-key
+            mountPath: /etc/metabase-api-key
+            readOnly: true
         securityContext:
           # The image's nobody user. Given as a number so Kubernetes can check runAsNonRoot.
           runAsNonRoot: true
@@ -168,9 +232,20 @@ trino:
     config:
       nodeScheduler:
         includeCoordinator: true
+    # The self-signed certificate for HTTPS (server.config.https), from `just create-tls-secret`.
+    secretMounts:
+      - name: trino-tls
+        secretName: trino-tls
+        path: /etc/trino/tls
     additionalVolumes:
       - name: trino-groups
         emptyDir: {}
+      # The same Secret as metabase.apiKeySecret (this file can't refer to it). Optional, as in
+      # metabase-deployment.yaml.
+      - name: metabase-api-key
+        secret:
+          secretName: metabase-api-key
+          optional: true
     additionalVolumeMounts:
       - name: trino-groups
         mountPath: /etc/trino-groups
@@ -193,7 +268,11 @@ trino:
         {
           "catalogs": [{ "allow": "read-only" }],
           "queries": [{ "allow": ["execute"] }],
-          "system_information": [{ "user": "prometheus", "allow": ["read"] }]
+          "system_information": [{ "user": "prometheus", "allow": ["read"] }],
+          "impersonation": [
+            { "original_user": "metabase", "new_user": "prometheus", "allow": false },
+            { "original_user": "metabase", "new_user": ".*" }
+          ]
         }
       # Written by hand because the chart has no setting for batch-column-masking-uri, which lets Trino ask OPA
       # for all of a query's column masks in one request.
@@ -205,7 +284,7 @@ trino:
         opa.policy.batch-column-masking-uri=http://127.0.0.1:8181/v1/data/trino/batchColumnMasks
 
 # Trino's access policy, run by the OPA sidecar on the Trino coordinator: helm/opa/policy.rego, plus the
-# deployment's access rules. See docs/deployment.md.
+# deployment's access rules. See .agents/specs/2026-10-29-deployment-design.md.
 accessPolicy:
   # Set to false to bring your own policy instead: create a ConfigMap holding your .rego files and set
   # trino.opa.policyConfigMap to its name.
@@ -225,6 +304,26 @@ prometheus:
     # only the web pod.
     prefixURL: /prometheus
     baseURL: /prometheus
+
+    extraSecretMounts:
+      - name: trino-password
+        mountPath: /etc/secrets/trino-password
+        subPath: prometheus
+        secretName: trino-password
+        readOnly: true
+    # Trino's self-signed certificate (`just create-tls-secret`), to scrape it over HTTPS. Only the certificate:
+    # the Secret's trino.pem has Trino's private key.
+    extraVolumes:
+      - name: trino-tls
+        secret:
+          secretName: trino-tls
+          items:
+            - key: trino.crt
+              path: trino.crt
+    extraVolumeMounts:
+      - name: trino-tls
+        mountPath: /etc/secrets/trino-tls
+        readOnly: true
   rbac:
     create: false
   # Otherwise get warning "would violate PodSecurity"
@@ -267,11 +366,16 @@ prometheus:
         - target_label: __address__
           replacement: {{ .Release.Name }}-metabase-service:9191
     - job_name: 'trino'
+      # Trino only accepts passwords over HTTPS.
+      scheme: https
+      tls_config:
+        ca_file: /etc/secrets/trino-tls/trino.crt
       basic_auth:
         username: prometheus
+        password_file: /etc/secrets/trino-password
       static_configs:
         - targets:
-          - {{ .Release.Name }}-trino:8080
+          - {{ .Release.Name }}-trino:8443
           - {{ .Release.Name }}-trino-worker:8080
       relabel_configs:
         - source_labels: [__address__]
@@ -279,7 +383,7 @@ prometheus:
         - source_labels: [__param_target]
           target_label: instance
         - target_label: __address__
-          replacement: {{ .Release.Name }}-trino:8080
+          replacement: {{ .Release.Name }}-trino:8443
       # Advice from Trino's docs: https://trino.io/docs/current/admin/openmetrics.html
       metric_relabel_configs:
           - source_labels: [__name__]
@@ -288,7 +392,7 @@ prometheus:
 
 # The sample data sources in sample-connectors/, the same synthetic data compose runs: a Postgres database for
 # the example_jdbc catalog and an HTTP server for the openapi catalog. Off by default. Turning them on also
-# takes their catalogs and the openapi plugin on Trino (see docs/deployment.md).
+# takes their catalogs and the openapi plugin on Trino (see .agents/specs/2026-10-29-deployment-design.md).
 sampleConnectors:
   enabled: false
   image:

@@ -52,11 +52,9 @@ spec:
         env:
           - name: METABASE_URL
             value: {{ include "metrino.metabase.url" . | quote }}
-          - name: METABASE_API_KEY
-            valueFrom:
-              secretKeyRef:
-                name: {{ .Values.metabase.apiKeySecret.name }}
-                key: {{ .Values.metabase.apiKeySecret.key }}
+          # Read on every sync, from the optional Secret volume (see metabase-deployment.yaml).
+          - name: METABASE_KEY_FILE
+            value: /etc/metabase-api-key/{{ .Values.metabase.apiKeySecret.key }}
           - name: GROUP_FILE
             value: /groups/group.txt
           - name: SCHEMA_FILE
@@ -76,6 +74,9 @@ spec:
         volumeMounts:
           - name: groups
             mountPath: /groups
+          - name: metabase-api-key
+            mountPath: /etc/metabase-api-key
+            readOnly: true
         securityContext:
           # The image's nobody user. Given as a number so Kubernetes can check runAsNonRoot.
           runAsNonRoot: true
@@ -159,8 +160,12 @@ spec:
             value: {{ . | quote }}
           {{- end }}
           # Administrators see Prometheus at /prometheus/, which the web server passes on with the path unchanged.
+          # Only with Prometheus: the Prometheus chart's name helper doesn't exist when it's off, and the web
+          # server leaves out /prometheus/ and its link when PROMETHEUS_URL is unset.
+          {{- if .Values.prometheus.enabled }}
           - name: PROMETHEUS_URL
             value: {{ include "metrino.prometheus.url" . | quote }}
+          {{- end }}
         livenessProbe:
           exec:
             command: ["wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8000/healthz"]
@@ -224,6 +229,10 @@ spec:
       volumes:
         - name: groups
           emptyDir: {}
+        - name: metabase-api-key
+          secret:
+            secretName: {{ .Values.metabase.apiKeySecret.name }}
+            optional: true
         - name: policies
           configMap:
             name: {{ .Values.trino.opa.policyConfigMap }}

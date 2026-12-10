@@ -1,171 +1,205 @@
-# Deploying the chart
+---
+outline: [2, 3]
+---
 
-The Helm chart in `helm/` deploys Metabase, its PostgreSQL database and Trino. Trino comes from the
-[Trino chart](https://github.com/trinodb/charts), so everything under `trino:` in a values file is that
-chart's setting.
+# Deployment Overview
 
-## Values files
+This application is packaged as a [Helm Chart](https://helm.sh/docs/topics/charts/) that is to be installed on a [Kubernetes Cluster](https://kubernetes.io/docs/concepts/architecture/). If you don't have a cluster yet, [Working with Your Cluster](./cluster-tools.md) explains how to get one.
 
-- `helm/values.yaml`: defaults that work on most clusters. Trino uses the official `trinodb/trino` image, and
-  there is no ingress.
-- `deploy/discovery-values.yaml`: VT Discovery's settings. These are its Trino image (see below), the pull
-  secret for ghcr.io, its catalogs, the sample data sources and the openapi plugin they need, and Metabase's
-  hostname. CI deploys with `-f deploy/discovery-values.yaml`.
+This guide describes the way we recommend deploying Metrino, but it's an opinionated one. There are plenty of other ways to deploy and manage a Helm chart, and if your organization already has its own, you can use the chart with those instead.
 
-### Another cluster
+## Prerequisites
 
-Write your own values file in place of `deploy/discovery-values.yaml`, with at least your catalogs and, if
-you want one, an ingress:
+For installation, you will need to have:
+
+- [`kubectl`](https://kubernetes.io/docs/reference/kubectl/) (Pronounced "Kube Control")
+- [`helm`](https://helm.sh/docs/intro/install/)
+- [`openssl`](https://www.openssl.org/), which is already installed on most Linux and macOS machines
+- [`htpasswd`](https://httpd.apache.org/docs/current/programs/htpasswd.html), which comes in the `apache2-utils` package on Debian/Ubuntu and the `httpd-tools` package on Fedora/RHEL. macOS already has it.
+- [`just`](https://just.systems/man/en/packages.html), which the [deploy template](#using-the-deploy-template-recommended) needs. It's optional for a [manual installation](#manual-installation), where you can use our justfile to create the Secrets.
+- A [GitHub](https://github.com) account, if you use the [deploy template](#using-the-deploy-template-recommended)
+
+The commands on this page are written for a Linux or macOS terminal. On Windows, you can run them in [WSL](https://learn.microsoft.com/en-us/windows/wsl/install).
+
+### Getting a Kubeconfig
+
+You will also need a [Kubeconfig](https://kubernetes.io/docs/concepts/configuration/organize-cluster-access-kubeconfig/) file, which tells `kubectl` and `helm` how to connect to your cluster. How you get this file depends on where your cluster is hosted, and [Connecting to your cluster](./cluster-tools.md#connecting-to-your-cluster) explains how for each cloud provider. If your IT team runs the cluster, ask them for a kubeconfig file instead.
+
+To check that it works, run `kubectl version`. If it lists a "Server Version", you're connected.
+
+## Using the deploy template (recommended)
+
+The easiest way to deploy Metrino is with our [deploy template](https://github.com/metrino/metrino-deploy). It's a ready-made repo for your deployment, with a values file, access rules and their tests, a justfile with the setup commands, and a GitHub Actions workflow that deploys Metrino when you click a button. You make your own private copy of it, and from then on any change to your deployment is just a change to your repo.
+
+1. **Create your repo.** On the [template's page](https://github.com/metrino/metrino-deploy), click **Use this template** > **Create a new repository**, and choose **Private**. Your repo will hold your settings and who can read which data, so it should stay yours. Forking won't work for this, since a fork of a public repo is always public. Then clone it:
+
+   ```
+   git clone https://github.com/<your-github-user>/<your-repo>.git
+   cd <your-repo>
+   ```
+
+2. **Set your names and web addresses.** At the top of the `justfile`, `app` is the name Metrino's parts get in your cluster, and `namespace` is the separate area of the cluster that holds them. `metrino` works fine for both, so you can leave them as they are. Then, in `values.yaml`, fill in Metabase's web address under `ingress`. Each line has a comment saying what goes there. You can leave the `web` section off for now; the [web panel](./web-panel.md) is optional, and you can turn it on later.
+
+3. **Run the setup recipes, once.** These create the namespace and the Secrets (passwords and a certificate stored in your cluster) that Metrino needs. They're only for the first install. If you run one again, it skips whatever already exists, so it never replaces a working password.
+
+   ```
+   just create-namespace
+   just create-login-secrets
+   just create-shared-secret
+   just create-tls-secret
+   ```
+
+   If you're turning on the [web panel](./web-panel.md) now, it needs one more Secret. Its page explains how to [create it](./web-panel.md#create-the-web-panel-s-secret).
+
+4. **Let GitHub log in to your cluster,** as described [below](#let-github-log-in-to-your-cluster). The Deploy workflow stops at its "Log in to your cluster" step until you do.
+
+5. **Commit and push** your changes:
+
+   ```
+   git add justfile values.yaml .github/workflows/deploy.yaml
+   git commit -m "Set up Metrino" && git push
+   ```
+
+6. **Deploy.** Go to your repo's **Actions** tab, choose **Deploy**, and click **Run workflow**. Deploys only happen when you run it, so you can merge changes and deploy them when you're ready. It can take a few minutes for everything to start, and you can check on it with `kubectl get pods -n <namespace>` (or one of the other tools in [Looking inside your cluster](./cluster-tools.md#looking-inside-your-cluster)). Once it's running, point your web addresses at the address from `kubectl get ingress -n <namespace>` (see [Install the chart](#install-the-chart) for what the ingress needs), and move on to [setting up Metabase](./metabase-setup.md).
+
+Your repo also has an `AGENTS.md` file, which lets an AI coding agent like [Claude Code](https://claude.com/claude-code) help you with the setup, and with changes later on, like adding a data source or giving a group access to a table.
+
+### Let GitHub log in to your cluster
+
+The Deploy workflow runs on GitHub's computers, so it needs a way to log in to your cluster. The best way is your cloud provider's passwordless login (OIDC), where GitHub proves to your provider which repo is asking, so there's no password to store or leak. Replace the "Log in to your cluster" step in `.github/workflows/deploy.yaml` with your provider's login actions (their docs have examples), and add `id-token: write` under `permissions`. Then give that login access to only Metrino's namespace.
+
+| Provider | Login actions | Trusting GitHub | Access to one namespace |
+|---|---|---|---|
+| AWS (EKS) | [`configure-aws-credentials`](https://github.com/aws-actions/configure-aws-credentials), then `aws eks update-kubeconfig` | [OpenID Connect in AWS](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws) | [EKS access entries](https://docs.aws.amazon.com/eks/latest/userguide/access-entries.html) |
+| Google Cloud (GKE) | [`auth`](https://github.com/google-github-actions/auth) and [`get-gke-credentials`](https://github.com/google-github-actions/get-gke-credentials) | [Workload Identity Federation](https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines) | [Role-based access control](https://docs.cloud.google.com/kubernetes-engine/docs/how-to/role-based-access-control) |
+| Azure (AKS) | [`azure/login`](https://github.com/Azure/login) and [`aks-set-context`](https://github.com/Azure/aks-set-context) | [OpenID Connect with Azure](https://learn.microsoft.com/en-us/azure/developer/github/connect-from-azure-openid-connect) | [Entra ID authorization](https://learn.microsoft.com/en-us/azure/aks/entra-id-authorization) |
+
+If none of these fits, for example if your IT team runs the cluster, you can save a kubeconfig as a [repository secret](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets) and have the login step write it to a file. We don't recommend it: it's a password that doesn't expire, so anyone who gets it can change your deployment. If you do, only use one for a [service account](https://kubernetes.io/docs/concepts/security/service-accounts/) that can change nothing but Metrino's namespace, never your own.
+
+GitHub's computers also need to be able to reach your cluster's address. If it's only reachable inside your network, you'll need a [self-hosted runner](https://docs.github.com/en/actions/concepts/runners/self-hosted-runners) there instead.
+
+## Manual installation
+
+If you'd rather not use the template, here's how to do each step yourself.
+
+In the commands below, replace anything in angle brackets, like `<namespace>`, with your own value. `<namespace>` and `<app-name>` are names you pick yourself, and `metrino` works fine for both.
+
+### Create a namespace
+
+A namespace keeps all of Metrino's parts together, separate from anything else running on your cluster:
+
+```
+kubectl create namespace <namespace>
+```
+
+### Create Trino's Secrets
+
+Trino requires a password from everything that connects to it, and it only accepts passwords over HTTPS. Before installing, you will need to create a few [Secrets](https://kubernetes.io/docs/concepts/configuration/secret/) for this, which is how Kubernetes stores passwords and keys. Trino and Metabase won't start until they exist. You don't need to write down these passwords, since Metrino reads them straight from the Secrets.
+
+- `trino-password`: the passwords for Trino's two accounts, `metabase` (used by Metabase) and `prometheus` (used by Prometheus), plus a password file Trino checks them against
+- `trino-internal-secret`: a secret Trino's nodes use to trust each other
+- `trino-tls`: a self-signed certificate for Trino's HTTPS
+
+You can either download our justfile and let `just` create them for you, or run the commands yourself. Either way, `<app-name>` has to be the same name you use with `helm install` below, since the certificate is only valid for Trino's Service, which is named after it.
+
+Using just:
+
+```
+curl -fsSLO https://raw.githubusercontent.com/metrino/metrino/main/justfile
+just create-login-secrets <namespace>
+just create-shared-secret <namespace>
+just create-tls-secret <namespace> <app-name>
+```
+
+Without just, set your namespace and app name first, since the commands below use them:
+
+```
+NAMESPACE=<namespace>
+APP_NAME=<app-name>
+```
+
+Then create the passwords:
+
+```
+METABASE_PASSWORD=$(openssl rand -base64 24)
+PROMETHEUS_PASSWORD=$(openssl rand -base64 24)
+echo "$METABASE_PASSWORD" | htpasswd -i -B -C 10 -c password.db metabase
+echo "$PROMETHEUS_PASSWORD" | htpasswd -i -B -C 10 password.db prometheus
+kubectl create secret generic trino-password -n "$NAMESPACE" \
+  --from-literal=metabase="$METABASE_PASSWORD" \
+  --from-literal=prometheus="$PROMETHEUS_PASSWORD" \
+  --from-file=password.db=password.db
+rm password.db
+```
+
+Then the secret Trino's nodes share:
+
+```
+kubectl create secret generic trino-internal-secret -n "$NAMESPACE" \
+  --from-literal=INTERNAL_SHARED_SECRET="$(openssl rand -base64 24)"
+```
+
+Then the certificate. Trino's Service is named `<app-name>-trino`, unless your app name is just `trino`, in which case it's named `trino` and you should set `TRINO_HOST=trino` instead:
+
+```
+TRINO_HOST="$APP_NAME-trino"
+openssl req -x509 -newkey rsa:2048 -nodes -days 825 -subj "/CN=trino" \
+  -addext "subjectAltName=DNS:$TRINO_HOST,DNS:$TRINO_HOST.$NAMESPACE,DNS:$TRINO_HOST.$NAMESPACE.svc,DNS:$TRINO_HOST.$NAMESPACE.svc.cluster.local,DNS:localhost" \
+  -keyout trino.key -out trino.crt
+cat trino.key trino.crt > trino.pem
+kubectl create secret generic trino-tls -n "$NAMESPACE" \
+  --from-file=trino.pem --from-file=trino.crt
+rm trino.key trino.crt trino.pem
+```
+
+### Install the chart
+
+Your settings for the chart go in a values file. To reach Metabase from outside the cluster, it needs to turn on the [ingress](./helm.md#ingress) with the web address you want Metabase to have, like `metabase.example.org`. Save this as `values.yaml`:
 
 ```yaml
 ingress:
   enabled: true
-  host: metabase.example.org
+  host: <metabase-host>
 ```
 
-The image in `trino/Dockerfile` exists only because the official image needs x86-64-v3 CPUs, which
-Discovery's nodes lack. On newer hardware leave `trino.image` out and the official image is used.
+For the ingress to work, your cluster needs an [ingress controller](https://kubernetes.io/docs/concepts/services-networking/ingress-controllers/), and the web address needs to point at it. If you're not sure about either, ask whoever manages your cluster. The rest of the chart's settings, like the [access rules](./helm.md#accesspolicy), the [web panel](./web-panel.md) and [direct access to Trino](./direct-access.md), are listed in the [Helm Chart Options](./helm.md).
 
-Every cluster also needs:
+You'll also need a rules file, which says which Metabase groups can read which data. Without one, only Metabase's Administrators can read anything. [Open Policy Agent](./opa.md) explains how to write one; save it as `rules.rego`.
 
-- **The identity image** (`trino/identity`), which runs the reverse proxy next to Metabase. Set
-  `trino.identityImage.tag`, and point `trino.identityImage` at your own registry if you build it yourself.
-  If the registry needs credentials, add a pull secret under `metabase.imagePullSecrets`. The chart won't
-  render without the tag.
-- **The `metabase-api-key` Secret**, created by hand as the README describes. Neither the Metabase pod nor
-  the Trino coordinator (whose Metabase sync uses it) starts without it.
-
-## Adding a catalog
-
-Each entry under `trino.catalogs` becomes a catalog properties file. Keep passwords in a Secret and refer to
-them with Trino's `${ENV:...}` syntax:
-
-```yaml
-trino:
-  catalogs:
-    district: |
-      connector.name=postgresql
-      connection-url=jdbc:postgresql://district-db:5432/district
-      connection-user=trino_reader
-      connection-password=${ENV:DISTRICT_DB_PASSWORD}
-  envFrom:
-    - secretRef:
-        name: district-db # a Secret with a DISTRICT_DB_PASSWORD key, created by hand
-```
-
-The Trino chart adds its `tpch` and `tpcds` test catalogs unless you set them to `null`:
-
-```yaml
-trino:
-  catalogs:
-    tpch: null
-    tpcds: null
-```
-
-## Sample data sources
-
-`sampleConnectors.enabled` deploys the sample data sources from `sample-connectors/`, the same synthetic data
-compose runs: `example-jdbc`, a Postgres database for the `example_jdbc` catalog, and `example-http`, an HTTP
-server for the `openapi` catalog. The Services have the same names as compose's hosts, so the catalog files in
-`trino/catalog` work unchanged. A NetworkPolicy lets only Trino's pods reach them. The data is built into the
-example-jdbc image, so the database starts empty and reloads it on every start; nothing is persisted.
-
-Turning them on also takes their images and their catalogs, plus the openapi plugin on every Trino pod (see
-Plugins). `deploy/discovery-values.yaml` has all of it. CI builds and pushes the images with the same tag as
-the others and sets `sampleConnectors.image.tag`; the chart won't render without it.
-
-## Access rules
-
-Trino asks an OPA sidecar about every query. The chart ships the policy, `helm/opa/policy.rego`: read-only
-for everyone, Administrators read everything, and everyone else reads what the deployment's rules file lists.
-The rules file is Rego in `package trino` that defines `rules` (see `opa/rules.rego`, the sample, for the
-format). Pass yours with:
+Then install the chart:
 
 ```
-helm upgrade ... --set-file accessPolicy.rules=deploy/opa/rules.rego
+helm install <app-name> oci://ghcr.io/metrino/metrino/charts/metrino -n <namespace> -f values.yaml \
+  --set-file accessPolicy.rules=rules.rego
 ```
 
-Without a rules file, only Administrators read data, so leaving the flag off a deploy takes everyone else's
-access away until the next deploy that passes it.
-
-OPA loads the rules when the coordinator pod starts. CI's deploys always start new pods, because each one
-sets a new image tag. After a deploy that keeps the same tags, restart the coordinator so the new rules
-apply:
+It can take a few minutes for everything to start. You can check on it with `kubectl get pods -n <namespace>`, where every pod should eventually say `Running`. [Looking inside your cluster](./cluster-tools.md#looking-inside-your-cluster) has other tools you can use to check on it too. You can then find the host/URL you can access your deployment at:
 
 ```
-kubectl rollout restart deployment/school-data-aggregator-trino-coordinator -n school-data-aggregator
+kubectl get ingress -n <namespace>
 ```
 
-To bring your own policy instead, create a ConfigMap holding your `.rego` files and set:
+Once Metabase opens in your browser, the next step is [setting up Metabase](./metabase-setup.md).
 
-```yaml
-accessPolicy:
-  create: false
-trino:
-  opa:
-    policyConfigMap: my-policy
+## After Installing
+
+### Upgrading
+
+If you use the deploy template, change `metrino_version` at the top of your repo's `justfile` to the new version, commit and push, and run the Deploy workflow. Otherwise, to change your settings or move to a newer version of the chart, run `helm upgrade` with the same app name, values file and rules file (if you leave out the rules file, only Administrators will be able to read anything):
+
+```
+helm upgrade <app-name> oci://ghcr.io/metrino/metrino/charts/metrino -n <namespace> -f values.yaml \
+  --set-file accessPolicy.rules=rules.rego
 ```
 
-The chart then ignores `accessPolicy.rules`, so put your rules in that ConfigMap too.
+### Renewing Trino's certificate
 
-## Web frontend
+The certificate lasts 825 days. If you used the deploy template, you can renew it by running `just renew-tls` from your repo, which does all of the steps below for you. Otherwise, to renew it, delete the `trino-tls` Secret, create it again the same way as in [Create Trino's Secrets](#create-trino-s-secrets), and then restart Trino, Metabase and Prometheus (if you turned it on).:
 
-`web.enabled` deploys the docs and admin website (`web/`) in its own pod: oauth2-proxy for Google sign-in, the
-web server, a Metabase sync and a read-only OPA. It is off unless `web.enabled` is true, and then `web.host` and
-`web.image.tag` are required. CI sets the tag, like the others. `deploy/discovery-values.yaml` turns it on. The
-settings under `web:`:
-
-- `host`: the hostname it is served on. Its ingress needs a valid certificate for this name. On VT Discovery
-  the ingress certificate is `*.discovery.cs.vt.edu`, which covers only names one level down, so the host is
-  `capstone-data-agg-web.discovery.cs.vt.edu` and not a deeper one.
-- `image`: the web server's image, built from `web/`. Set `image.tag`; point `image.registry` and
-  `image.repository` at your own registry if you build it yourself.
-- `metabaseLinkUrl`: where the header's Metabase tab points, e.g. the Metabase ingress. The admin page's links
-  to Metabase's admin pages (connection settings, table metadata) start there too. It is only a link for
-  people's browsers, and the pod's own Metabase sync reaches Metabase another way. Leave it empty for no tab
-  and no links.
-- `prometheusLinkUrl`: where the header's Prometheus tab points, e.g. the Prometheus server's ingress
-  (`prometheus.server.ingress`). Only Administrators see the tab. Leave it empty for no tab.
-- `imagePullSecrets` and `ingressAnnotations`: as for Metabase's ingress.
-- `emailDomains`: which Google accounts may sign in, one `--email-domain` for oauth2-proxy each. `["*"]`, the
-  default, lets any account sign in; the web server shows nothing to anyone without a Metabase group.
-- `oauth2Proxy.image` and `oauth2Proxy.secretName`: the oauth2-proxy image, and the Secret with `client-id`,
-  `client-secret` and `cookie-secret`, created by hand as the README describes. The pod doesn't start without it.
-
-The pod's Metabase sync and OPA sidecars repeat the coordinator's settings: the sync is configured like the one in
-`trino.initContainers` in `helm/values.yaml`, and the OPA reads the same policy ConfigMap
-(`trino.opa.policyConfigMap`). If you change either there, change `helm/templates/web.yaml` to match. The pod also needs the `metabase-api-key` Secret.
-
-Three things reach the web pod from elsewhere in the values, so there is nothing to set under `web:` for them:
-
-- **`metabase.reverseProxyPort`** (default 9090) is the port the reverse proxy listens on, on loopback in
-  Metabase's pod. The proxy's `REVERSE_PROXY_PORT` and the web pod's sync's `TRINO_PROXY_ADDRESSES`
-  (`127.0.0.1:<port>,localhost:<port>`) both come from it, so they can't disagree. The sync uses the addresses to
-  tell which of Metabase's Trino connections go through the proxy. Metabase's own connection is set by hand
-  (see the README), so after changing the port, change the connection too, or the admin page warns that it
-  bypasses the proxy.
-- **`TRINO_CATALOGS`**, the names of Trino's catalogs, is set automatically from `trino.catalogs` (and the
-  deprecated `trino.additionalCatalogs`), the Trino chart's own `tpch` and `tpcds` included unless you set them
-  to `null`. Only the names go to the web pod. The catalogs' properties hold passwords, so they never do.
-- **`STATUS_FILE`**, where the sync records how its runs are going, is set by the chart. The admin page reads it
-  to warn when the groups or the column list stop updating.
-
-## Plugins
-
-Connector plugins that don't ship with Trino are not in the image. Each one goes on a volume mounted at
-`/usr/lib/trino/plugin/<name>` on the coordinator and on every worker, through the Trino chart's
-`coordinator.additionalVolumes`, `worker.additionalVolumes` and their `additionalVolumeMounts`.
-
-There are two ways to fill the volume:
-
-- **Download it when the pod starts.** An init container downloads a pinned release into an `emptyDir`
-  and checks its sha256. `deploy/examples/openapi-plugin-values.yaml` does this for the openapi connector.
-  The pods need to reach the download host. `deploy/discovery-values.yaml` does the same on VT Discovery.
-- **A PersistentVolumeClaim you fill yourself,** for plugins you build or can't download. Copy the
-  plugin's jars onto the volume, then mount it read-only at `/usr/lib/trino/plugin/<name>`. If workers
-  run on more than one node, the volume needs the ReadOnlyMany or ReadWriteMany access mode.
-
-Helm replaces lists rather than merging them. A values file that sets `coordinator.additionalVolumes`,
-`additionalVolumeMounts` or `initContainers` replaces the entries `helm/values.yaml` sets there, so copy
-those in too. `just test-helm`, which CI runs, checks that the values files in `deploy/` have copied them
-unchanged; add yours to it.
+```
+kubectl delete secret trino-tls -n <namespace>
+# create trino-tls again here, with just or the commands above
+kubectl rollout restart deployment/<app-name>-trino-coordinator -n <namespace>
+kubectl rollout restart deployment/metabase-deployment -n <namespace>
+kubectl rollout restart deployment/<app-name>-prometheus-server -n <namespace>
+```

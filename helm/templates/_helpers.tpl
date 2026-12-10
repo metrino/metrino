@@ -73,12 +73,12 @@ Create the name of the postgresql password secret
 {{- end -}}
 
 {{/*
-Trino's in-cluster URL. Uses the Trino chart's own name helper, given the Trino values, so it follows
+Trino's in-cluster HTTPS URL. Uses the Trino chart's own name helper, given the Trino values, so it follows
 the Service that chart renders.
 */}}
 {{- define "metrino.trino.url" -}}
 {{- $trino := dict "Values" .Values.trino "Release" .Release "Chart" (dict "Name" "trino") -}}
-{{- printf "http://%s:%v" (include "trino.fullname" $trino) .Values.trino.service.port -}}
+{{- printf "https://%s:%v" (include "trino.fullname" $trino) .Values.trino.server.config.https.port -}}
 {{- end -}}
 
 {{/*

@@ -34,7 +34,7 @@ Browser ──► Metabase ──────┴──► reverse proxy ──�
 | Who may use the site, and which groups are they in? | Metabase (Admin > People) |
 | Which person is Metabase user 7? | Metabase (the reverse proxy asks `/api/user/7` on every query) |
 | Which groups is alice@… in, for Trino? | Trino's group file, which the Metabase sync writes |
-| Which tables and columns can a group read? | OPA, from the deployment's rules file (`deploy/opa/rules.rego` on VT Discovery) |
+| Which tables and columns can a group read? | OPA, from the deployment's rules file (`accessPolicy.rules`) |
 | Which dashboards and Metabase features (raw SQL) can a group use? | Metabase (`access.sh`, `manifest.json`) |
 
 The email address ties it together. Google identifies the person by email, Metabase matches the Google
@@ -79,8 +79,8 @@ and rejects deactivated users. They also drop out of the group file at the next 
 A person in no group (other than Metabase's built-in All Users) can sign in but reads no data.
 
 ### Change what a group can read
-Edit the deployment's rules file in a pull request: `deploy/opa/rules.rego` for VT Discovery, or
-`opa/rules.rego`, the sample rules compose uses. Each entry names a catalog, schema, table or column and lists
+Edit the deployment's rules file (the one passed as `accessPolicy.rules`), or `opa/rules.rego`, the sample
+rules compose uses. Each entry names a catalog, schema, table or column and lists
 the Metabase groups that may read it:
 
 ```rego
@@ -274,7 +274,9 @@ catalog checks.
 These hold for every user, whatever `rules.rego` says:
 
 - **Read-only.** Nobody can create, change or drop anything, or impersonate another user, through Trino.
-  Administrators included.
+  Administrators included. The one exception is impersonation by `metabase`, the Trino account Metabase's
+  reverse proxy signs in as: it runs each query as the Metabase user it's for (or as `trino`, below), but never
+  as `prometheus`.
 - **Names of catalogs, schemas and functions are visible to everyone.** Table and column names are only
   visible where the person can read the table.
 - **Metadata tables** (`information_schema`, `system.jdbc`, `system.metadata`) can be queried by everyone.
@@ -402,7 +404,7 @@ The alternatives we rejected, so they don't get relitigated.
   - `helm/opa/tests/policy_test.rego`: how rules are applied, against made-up rules (most specific entry
     wins, column hiding, read-only, the connection user, metadata tables). `dotted_names_test.rego` and
     `deciding_keys_test.rego` cover names with "." and the admin page's `deciding_keys`.
-  - `opa/rules_test.rego` and `deploy/opa/rules_test.rego`: what each rules file promises, written by hand.
+  - `opa/rules_test.rego`: what the sample rules file promises, written by hand.
 - `go test` in `trino/identity` (in the image build): the proxy's handler and user-ID parsing, and the group,
   schema and status files the sync writes from Metabase's responses.
 - `go test` in `web`: the admin page's document, its cell states and its warnings, against a fake OPA.
@@ -412,8 +414,7 @@ The alternatives we rejected, so they don't get relitigated.
 
 ## Implementation
 
-Built as a stack of small pull requests, listed with their tasks in
-`docs/superpowers/plans/2026-10-29-deployment-restructure-and-security-stack.md`.
+Built as a stack of small pull requests.
 
 ### Next: Google sign-in
 - [ ] Create a Google OAuth client in our own Google Cloud project, with scopes `openid` and `email`, and move
@@ -427,23 +428,11 @@ Built as a stack of small pull requests, listed with their tasks in
 - Row-level security, e.g. a teacher sees only their own students. It needs data we don't have yet (which
   school a principal is at, which students a teacher has). Trino only passes OPA the user and their groups,
   so that data would have to be a table Trino can read or data loaded into OPA.
-- Direct Trino access for analysts: Trino OAuth2 with Google (web UI and CLI, needs HTTPS). Metabase would
-  then sign in as a service account, and the proxy's `X-Trino-User` becomes impersonation, which needs an
-  OPA impersonation rule. At that point the proxy should stop overriding `X-Trino-Original-User`.
+- Direct Trino access for analysts: Trino OAuth2 with Google (web UI and CLI). Trino already requires a
+  password over HTTPS, and Metabase's proxy already signs in as its own account and impersonates.
 
 ## Open questions
 
 - Confirm on Metabase v0.63 OSS: Google sign-in can be used with automatic account creation turned off. This
   design relies on it: with automatic creation on, anyone with a Google account in an allowed domain gets in.
-- Cluster: whether the CNI enforces NetworkPolicy (RKE2's default, Canal, does).
-
-## Cluster notes
-
-Read-only findings from `kubectl` and HTTP checks (2026-10-25). Our user is limited to the
-`school-data-aggregator` namespace.
-
-- RKE2 `v1.33.13+rke2r2`. The ingress controller is almost certainly RKE2's ingress-nginx:
-  `nginx.ingress.kubernetes.io/*` annotations work, unknown hosts get an nginx `403`, and there are no Traefik
-  or Gateway API resources on the cluster. Kubernetes 1.33 supports native sidecars.
-- TLS is handled in front of the cluster with VT's wildcard certificate for `*.discovery.cs.vt.edu`, so new
-  hostnames under it should work without our own certificates.
+- Cluster: whether the CNI enforces NetworkPolicy. Without it, any pod can reach Trino and claim to be anyone.
