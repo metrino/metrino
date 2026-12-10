@@ -90,7 +90,7 @@ These steps stay manual, because each needs a person, an account or a decision:
 6. **Set up sign-in** in Metabase, then add people and groups.
 7. **Add your data.** Put the catalogs in your chart values, the passwords in Secrets, and the access
    rules in your rules file.
-8. **Check access** as a person in each role (see [Identity and access](../identity-and-access)).
+8. **Check access** as a person in each role (see [Security](../security)).
 
 ## Keeping Terraform's state safe
 
