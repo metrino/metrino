@@ -17,7 +17,10 @@ export default defineConfig({
 
 		nav: [
 			{ text: 'Home', link: '/' },
-			{ text: 'Examples', link: '/markdown-examples' }
+			{ text: 'Examples', link: '/markdown-examples' },
+			{ text: 'Cloud', link: '/cloud/' },
+			{ text: 'AI and LLM', link: '/ai/' },
+			{ text: 'Cost', link: '/cost' }
 		],
 
 		sidebar: [
@@ -37,6 +40,23 @@ export default defineConfig({
 					{ text: 'Direct Access to Trino', link: '/direct-access' },
 					{ text: 'Working with Your Cluster', link: '/cluster-tools' },
 					{ text: 'Helm Chart Options', link: '/helm' }
+				]
+			},
+			{
+				text: 'Cloud',
+				items: [
+					{ text: 'Overview and options', link: '/cloud/' },
+					{ text: 'AWS', link: '/cloud/aws' },
+					{ text: 'Google Cloud', link: '/cloud/gcp' },
+					{ text: 'Azure', link: '/cloud/azure' },
+					{ text: 'Cost', link: '/cost' }
+				]
+			},
+			{
+				text: 'AI and LLM',
+				items: [
+					{ text: 'Overview', link: '/ai/' },
+					{ text: 'Metabase MCP server', link: '/ai/mcp' }
 				]
 			},
 			{
